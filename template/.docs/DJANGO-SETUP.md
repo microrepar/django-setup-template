@@ -706,7 +706,11 @@ valores = {
 
 linhas = []
 for linha in env.read_text().splitlines():
-    chave = linha.split('=', 1)[0] if '=' in linha else None
+    bruta = linha.split('=', 1)[0] if '=' in linha else ''
+    # lstrip('#'): APPS_SCRIPT_TOKEN vive COMENTADO no .env.example — sem
+    # tratar a chave comentada, ela nunca seria preenchida e a asserção
+    # abaixo falharia na primeira execução.
+    chave = bruta.lstrip('#').strip()
     linhas.append(f"{chave}={valores[chave]}" if chave in valores else linha)
 
 env.write_text('\n'.join(linhas) + '\n')
@@ -751,6 +755,15 @@ Esta seção cria o app `shared`: modelos base do projeto, a fonte única de IP 
 
 ```bash
 uv run python manage.py startapp shared
+
+# O startapp cria artefatos que este app NÃO usa e que quebram o projeto:
+# - migrations/: a mera existência do pacote DESLIGA o run-syncdb do banco de
+#   teste — é ele que cria a tabela do modelo de teste (ObjetoDeTeste) de
+#   shared/tests/test_models.py (app sem migrations = tabela criada pelo syncdb);
+# - tests.py: colide com o pacote tests/ no nome de módulo (shared.tests) e
+#   explode a coleta do pytest com erro de import;
+# - admin.py: stub vazio; o app não registra admin.
+rm -rf shared/migrations shared/tests.py shared/admin.py
 ```
 
 O `apps.py` gerado pelo `startapp` já atende — confira que ficou assim (`shared/apps.py`):
@@ -1967,6 +1980,11 @@ Esta seção cria o app `accounts`: o usuário customizado autenticado por **e-m
 
 ```bash
 uv run python manage.py startapp accounts
+
+# Stub do startapp: colide com o pacote tests/ no nome de módulo
+# (accounts.tests) e explode a coleta do pytest. As MIGRATIONS ficam:
+# são geradas pelo makemigrations na FASE 2.
+rm accounts/tests.py
 ```
 
 O `apps.py` gerado pelo `startapp` já atende (`AccountsConfig`, `name = 'accounts'`).
@@ -2789,13 +2807,14 @@ class SignupActivationFlowTestCase(TestCase):
 import re
 from unittest import mock
 
-from accounts.tokens import activation_token_generator
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import TestCase
 from django.urls import reverse
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
+
+from accounts.tokens import activation_token_generator
 
 User = get_user_model()
 
@@ -5192,6 +5211,7 @@ Confira que cada artefato das seções 4 a 11 existe antes de seguir para a FASE
 - [ ] `.env` com permissão `600` e ignorado pelo git; `.env.example` (sem segredos) adicionado ao git
 - [ ] App `shared`: `models.py` (TimeStampedModel, UUIDModel, ActiveModel, BaseModel), `utils.py`, `email_backends.py`, `tasks.py`, `views.py` (HealthView), `context_processors.py`, `apps.py` e `tests/` (4 arquivos)
 - [ ] App `accounts`: `managers.py`, `models.py` (User por e-mail), `tokens.py`, `forms.py`, `views.py`, `admin.py`, `urls.py`, `apps.py` e `tests/` (6 arquivos)
+- [ ] Stubs do `startapp` removidos (`shared/migrations`, `shared/tests.py`, `shared/admin.py`, `accounts/tests.py`) — sem isso a coleta do pytest explode e o modelo de teste fica sem tabela
 - [ ] `core/views.py`, `core/celery.py`, `core/__init__.py`, `core/urls.py` (com `/health/`) e `core/settings.py` substituído pelo conteúdo completo da seção 9
 - [ ] `conftest.py` na raiz (Celery eager nos testes)
 - [ ] `Dockerfile` (multi-stage `base`/`dev`/`production`, com locale-gen), `.dockerignore`, `docker-compose.yml` (com serviço `test`), `nginx.conf`
@@ -5219,7 +5239,7 @@ docker compose exec web python manage.py migrate
 # 4. Compilar o CSS (task via Docker: exige os containers no ar)
 uv run task css-build
 
-# 5. Verificar o CSS gerado (arquivo de ~15 KB)
+# 5. Verificar o CSS gerado (arquivo entre 15 e 18 KB)
 find core/static -name output.css -ls
 
 # 6. Coletar os estáticos para o Nginx
@@ -5254,7 +5274,7 @@ uv run task test
 - Passo 2: cinco serviços `Up` (`db` com `(healthy)`, `web`, `nginx`, `redis`, `worker`) — o serviço `test` **não** sobe (profile sob demanda).
 - Passo 3: `Migrations for 'accounts': accounts/migrations/0001_initial.py` e, no `migrate`, todas as migrações `OK` (incluindo as do `axes`).
 - Passo 4: saída contendo `≈ tailwindcss v4.1.18` e `Done in ...`.
-- Passo 5: `core/static/core/css/output.css` com aproximadamente 15 KB.
+- Passo 5: `core/static/core/css/output.css` com 15–18 KB.
 - Passo 6: `N static files copied to '/code/staticfiles'.`
 - Passo 7: `senha do superusuário gravada em .superuser-password (modo 600)`.
 - Passo 8: `Superuser created successfully.`
@@ -5335,7 +5355,9 @@ docker compose exec web python manage.py check; echo "exit=$?"
 # (6) /media/ não é público
 curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8080/media/qualquer-arquivo.txt
 
-# (7) rajada no login: nginx devolve 429 (20 req/min, burst 5)
+# (7) rajada no login: nginx devolve 429 (20 req/min, burst 5).
+# Sem CSRF as respostas do Django são 403 — não importa: o limit_req conta
+# REQUISIÇÕES, e o que se verifica é a presença do 429 do próprio nginx.
 for i in $(seq 1 12); do
     curl -s -o /dev/null -w "%{http_code}\n" -d "username=x&password=x" http://localhost:8080/accounts/login/
 done | sort | uniq -c
@@ -5343,15 +5365,25 @@ done | sort | uniq -c
 
 **6. Lockout do django-axes** (camada da aplicação, **antes** do rate limit do nginx — teste no acesso direto `:8000` para não consumir o balde do nginx):
 
+⚠️ **O POST precisa do token CSRF** (como no item 4): sem ele o pedido morre no `CsrfViewMiddleware` com 403 **antes** de chegar ao axes — nenhuma tentativa é gravada e o lockout nunca dispara.
+
 ```bash
+post_login() {
+    COOKIE=$(mktemp)
+    CSRF=$(curl -s -c "$COOKIE" http://localhost:8000/accounts/login/ | grep -oP 'name="csrfmiddlewaretoken" value="\K[^"]+')
+    curl -s -b "$COOKIE" -o /dev/null -w "%{http_code}\n" \
+        -d "csrfmiddlewaretoken=$CSRF" \
+        --data-urlencode "username=admin@example.com" \
+        --data-urlencode "password=$1" \
+        -e http://localhost:8000/accounts/login/ \
+        http://localhost:8000/accounts/login/
+    rm -f "$COOKIE"
+}
+
 # 5 tentativas falhas pela porta direta do Django: a 5ª já responde 429
-for i in $(seq 1 5); do
-    curl -s -o /dev/null -w "%{http_code}\n" -d "username=admin@example.com&password=errada-$i" http://localhost:8000/accounts/login/
-done
+for i in $(seq 1 5); do post_login "errada-$i"; done
 # a seguinte falha MESMO com a senha correta (bloqueio de 1 hora por IP+e-mail)
-curl -s -o /dev/null -w "%{http_code}\n" \
-    -d "username=admin@example.com&password=$(cat .superuser-password)" \
-    http://localhost:8000/accounts/login/
+post_login "$(cat .superuser-password)"
 
 # limpar o bloqueio para não travar o ambiente
 docker compose exec web python manage.py axes_reset
@@ -5363,7 +5395,7 @@ docker compose exec web python manage.py axes_reset
 |---|---|
 | `manage.py check` | `System check identified no issues (0 silenced).` |
 | `showmigrations` | todas `[X]` (`accounts`, `axes`, `admin`, `auth`, `contenttypes`, `sessions`) |
-| arquivo estático | `output.css` ≈ 15 KB |
+| arquivo estático | `output.css` com 15–18 KB |
 | curl interno do nginx | `200` |
 | `/`, `/accounts/login/`, `/accounts/signup/`, estáticos, `:8000/` | `200` |
 | `/health/` | JSON `{"status": "ok"}` |
@@ -5803,18 +5835,37 @@ Existem **duas camadas** de 429 — identifique qual agiu:
 **Infraestrutura externa de referência** — não é arquivo do projeto Django; é o Web App que o `AppsScriptEmailBackend` chama (o `.env.example` o referencia como `.docs/apps_script_email.gs`). O script real rodando em produção:
 
 ```javascript
+/**
+ * Envio de e-mail via Gmail (MailApp) para o backend Python do projeto.
+ * Contrato do POST: JSON {to, subject, body, [cc], [bcc], token}.
+ * O token é comparado com a propriedade TOKEN dos Script Properties —
+ * definida no editor do Apps Script, nunca no código (este arquivo é
+ * versionado). Sem a comparação, quem descobrir a URL do /exec envia
+ * e-mail pela conta Google que hospeda o script.
+ */
+
+var PROPRIEDADE_TOKEN = 'TOKEN';
+
 function doPost(e) {
   try {
     // Parse the JSON data from the request
     var data = JSON.parse(e.postData.contents);
 
-    // Extract email details
-    var to = data.to;
-    var subject = data.subject;
-    var body = data.body;
+    var erro = validarRequisicao(data);
+    if (erro) {
+      return respostaErro(erro);
+    }
 
-    // Send the email
-    GmailApp.sendEmail(to, subject, '', {htmlBody: body});
+    // Send the email — body é HTML (alternativa HTML da mensagem no Django);
+    // cc/bcc só entram quando o payload traz (o backend omite quando vazio).
+    var opcoes = {htmlBody: data.body};
+    if (data.cc) {
+      opcoes.cc = data.cc;
+    }
+    if (data.bcc) {
+      opcoes.bcc = data.bcc;
+    }
+    GmailApp.sendEmail(data.to, data.subject, '', opcoes);
 
     // Return success response
     return ContentService.createTextOutput(JSON.stringify({
@@ -5823,11 +5874,7 @@ function doPost(e) {
     })).setMimeType(ContentService.MimeType.JSON);
 
   } catch(error) {
-    // Return error response
-    return ContentService.createTextOutput(JSON.stringify({
-      'status': 'error',
-      'message': error.toString()
-    })).setMimeType(ContentService.MimeType.JSON);
+    return respostaErro(error.toString());
   }
 }
 
@@ -5839,23 +5886,57 @@ function doGet(e) {
     'rateLimit': enviosRestantes
   })).setMimeType(ContentService.MimeType.JSON);
 }
+
+function validarRequisicao(data) {
+  // Sem token configurado, recusa tudo: melhor falhar fechado (ninguém
+  // envia) do que funcionar aberto (qualquer um com a URL envia).
+  var tokenEsperado = PropertiesService.getScriptProperties().getProperty(PROPRIEDADE_TOKEN);
+  if (!tokenEsperado) {
+    return 'propriedade TOKEN nao configurada nos Script Properties do projeto';
+  }
+  if (!data.token || data.token !== tokenEsperado) {
+    return 'unauthorized';
+  }
+  if (!data.to || !data.subject || !data.body) {
+    return 'campos obrigatorios ausentes (to, subject, body)';
+  }
+  return null;
+}
+
+function respostaErro(mensagem) {
+  // A chave lida pelo backend Python é "error" (shared.email_backends):
+  // sem ela, a recusa viraria sucesso silencioso no Django.
+  return ContentService.createTextOutput(JSON.stringify({
+    'status': 'error',
+    'error': mensagem
+  })).setMimeType(ContentService.MimeType.JSON);
+}
 ```
 
 **Contrato com o backend**:
 
-- `doPost` recebe JSON `{to, subject, body}` (e opcionalmente `cc`, `bcc`, `token`), envia com `htmlBody` (o `body` do backend é a alternativa HTML da mensagem) e responde JSON de sucesso; recusas chegam como `{"error": ...}` no corpo (HTTP 200 — o `ContentService` do Apps Script sempre responde 200).
-- `doGet` expõe a cota restante do `MailApp` no campo `rateLimit` — é o que o backend lê para rotear a fila de URLs e o que o gate `quota_chain_available` consulta antes de aceitar cadastro/reset.
+- `doPost` exige `token` (comparado à propriedade `TOKEN` dos Script Properties), recebe JSON `{to, subject, body}` (com `cc`/`bcc` quando preenchidos), envia com `htmlBody` (o `body` do backend é a alternativa HTML da mensagem) e repassa `cc`/`bcc` ao `GmailApp.sendEmail`.
+- Recusas chegam como `{"error": ...}` no corpo, **na chave `error`** — a única que o backend Python lê (HTTP 200: o `ContentService` do Apps Script sempre responde 200; sem a chave `error`, a recusa viraria sucesso silencioso no Django).
+- `doGet` expõe a cota restante do `MailApp` no campo `rateLimit` — é o que o backend lê para rotear a fila de URLs e o que o gate `quota_chain_available` consulta antes de aceitar cadastro/reset. **De propósito não exige token**: o número de envios restantes não é sensível e exigi-lo mudaria o backend Python (o probe é um GET sem payload).
 - O `/exec` responde 302 para uma URL temporária; o `urllib` do Python segue sozinho.
 
-**Publicação**: crie o script em <https://script.google.com> com uma conta Google, implante como Web App (executar como **eu**, acesso: **qualquer pessoa**), copie a URL do `/exec` para `APPS_SCRIPT_URL` no `.env`. Para mais capacidade, implante o mesmo script em outras contas e liste as URLs separadas por vírgula.
+**Publicação**:
 
-⚠️ **Nota de segurança — token ainda não validado pelo script**: o backend envia `APPS_SCRIPT_TOKEN` no payload quando definido, mas o `doPost` **deste script** não o valida: quem souber a URL do `/exec` pode enviar e-mail pela conta. A URL longa do Web App é o segredo de fato hoje. Endurecimento recomendado (aceite do dono do script antes): recusar POST sem `token` igual ao combinado — o backend já está pronto, o comportamento de recusa (`{"error": ...}`) já vira exceção no Django e o `cc`/`bcc` do payload já podem ser repassados ao `GmailApp.sendEmail`.
+1. Crie o script em <https://script.google.com> com uma conta Google e cole o conteúdo acima.
+2. **Defina o token**: Configurações do projeto → Propriedades do script → propriedade `TOKEN` com o **mesmo valor** de `APPS_SCRIPT_TOKEN` no `.env` de cada projeto que usa este script. Sem a propriedade, o `doPost` recusa **tudo** (falha fechada de propósito).
+3. Implante como Web App (executar como **eu**, acesso: **qualquer pessoa**) e copie a URL do `/exec` para `APPS_SCRIPT_URL` no `.env`.
+4. Em **atualizações** do script, use *Gerenciar implantações → ✏️ → Nova versão* — isso **mantém a URL** do `/exec`. Criar implantação nova gera outra URL e exigiria atualizar o `.env` de todos os projetos.
+5. Valide após publicar: um cadastro com o token correto precisa receber o e-mail; um POST sem token (ex.: `curl -d '{"to":"...","subject":"...","body":"..."}' <url>/exec`) precisa receber `{"error":"unauthorized"}`.
+
+Para mais capacidade, implante o mesmo script em outras contas (mesma propriedade `TOKEN` em cada uma) e liste as URLs separadas por vírgula em `APPS_SCRIPT_URL` — esgotada a cota da primeira, o backend roteia para a próxima.
+
+⚠️ **Roteamento de falha**: com o token ativo, qualquer divergência entre a propriedade `TOKEN` do script e o `APPS_SCRIPT_TOKEN` do `.env` faz **todo envio falhar com exceção** (e o e-mail de ativação, após os retries, acende `activation_email_failed` no admin). É o comportamento desejado — falhar fechado — mas confira os dois valores se os envios pararem de sair.
 
 ---
 
 **Última Atualização**: 2026-11-01
 
-**Versão do Guia**: 0.7.0
+**Versão do Guia**: 0.7.1
 
 **Versão Django**: 5.2.x (LTS)
 
@@ -5865,12 +5946,13 @@ function doGet(e) {
 
 **Versão Tailwind CSS**: 4.1.18
 
-**Estado**: Fonte única (arquivos em estado final + runbook FASE 1–4), realinhada ao estado real do projeto base (apps `shared` e `accounts` completos, django-axes, backends de e-mail, suíte de 84 testes, Docker multi-stage com serviço `test`), endurecida com as mitigações da auditoria de segurança de 2026-09-13 (F-01 a F-13, exceto o `pip install --require-hashes` do F-13, removido intencionalmente em 2026-10-06 — export do `requirements.txt` sem hashes). Listings validados estaticamente contra o repo de referência (conferência arquivo a arquivo); a execução integral do fluxo em diretório limpo fica como validação complementar, a ser executada à parte.
+**Estado**: Fonte única (arquivos em estado final + runbook FASE 1–4), realinhada ao estado real do projeto base (apps `shared` e `accounts` completos, django-axes, backends de e-mail, suíte de 84 testes, Docker multi-stage com serviço `test`), endurecida com as mitigações da auditoria de segurança de 2026-09-13 (F-01 a F-13, exceto o `pip install --require-hashes` do F-13, removido intencionalmente em 2026-10-06 — export do `requirements.txt` sem hashes). Listings validados estaticamente contra o repo de referência (64/64, conferência arquivo a arquivo) e fluxo integral executado em diretório limpo em 2026-11-01 (FASE 1–4: suíte de 84 testes no container, login e2e por e-mail, guardrails de startup, rate limit do nginx, lockout do axes e commit inicial verificados); os defeitos de runbook encontrados na execução foram corrigidos nesta versão e seus passos verificados individualmente.
 
 **Histórico de revisões**:
 
 | Versão | Data | Mudanças |
 |---|---|---|
+| 0.7.1 | 2026-11-01 | Correções da validação por execução + endurecimento. **Execução integral do runbook em diretório limpo** (FASE 1–4: 84 testes no container, login e2e por e-mail, guardrails, lockout do axes, commit inicial) encontrou 4 defeitos, corrigidos aqui: (1) o heredoc de segredos não preenchia `APPS_SCRIPT_TOKEN` — a chave vive comentada no `.env.example` e a asserção falhava na primeira execução; agora trata chave comentada; (2) os stubs do `startapp` não eram removidos — `shared/migrations` desligava o run-syncdb (o modelo de teste ficava sem tabela: 3 testes falhavam no container) e `tests.py`/`admin.py` colidiam com os pacotes `tests/` (a coleta do pytest explodia com erro de import); as seções 7/8 agora removem os stubs e a FASE 1 confere; (3) o item 6 da FASE 3 POSTava sem token CSRF — o pedido morria em 403 no middleware, antes do axes, e o lockout nunca disparava; reescrito com o padrão cookie+token do item 4; (4) tamanho esperado do `output.css` corrigido para 15–18 KB e a rajada do nginx documenta os 403 de CSRF esperados. Ainda nesta versão: listing de `accounts/tests/test_password_reset.py` reordenado (ruff I001, espelhando o repo) e **Apps Script endurecido no Apêndice A** — `doPost` passa a exigir token comparado à propriedade `TOKEN` dos Script Properties (nunca no código), repassa `cc`/`bcc` ao `GmailApp.sendEmail` e responde recusa na chave `error`, a única que o backend Python lê (a versão anterior usava `message`: falha virava sucesso silencioso); `doGet` segue sem token de propósito; nota de segurança substituída pelas instruções de publicação (Script Properties + redeploy mantendo a URL + validação fail-closed). |
 | 0.7.0 | 2026-11-01 | Realinhamento integral ao estado real do projeto base. 1. App `shared` documentado por inteiro (BaseModel em `TimeStampedModel`+`UUIDModel` como base obrigatória de todo modelo, `get_client_ip`, `/health/`, `SITE_NAME`, backends de e-mail console/SMTP/Apps Script com fila de cotas e gate, `send_email_task`) — o guia documentava `core/base_models/`, estrutura extinta. 2. `accounts` real: User por e-mail com ativação de uso único, reset que verifica e-mail, perfil, admin adaptado, 15 templates de `registration/` + sobrescrita do login do admin + página de lockout do axes. 3. django-axes documentado (duas camadas de 429: axes e nginx). 4. Dependências corrigidas: `python-decouple` + `dj-database-url` + `django-axes` no lugar de `python-dotenv`; banco via `DATABASE_URL` (`DB_ENGINE` extinto). 5. Suíte de testes completa (10 arquivos, 84 testes) + `conftest.py` + serviço `test` do Compose (Dockerfile multi-stage com locale-gen; `requirements-dev.txt` no fluxo). 6. FASE 2/3 reescritas: superusuário e login por e-mail, suíte como passo formal, lockout do axes verificado. 7. `CLAUDE.md`, `README` e `{{ site_name }}` no lugar de marca fixa. 8. Apêndice A com o script real do Apps Script (+ nota de segurança sobre o token não validado). |
 | 0.6.0 | 2026-10-16 | 1. Páginas de erro customizadas do Nginx ativadas (`error_page` 400/401/402→400.html, 403, 404, 500/502/503/504→500.html) com `proxy_intercept_errors on` e `location /errors/` interno; HTML autônomos em `core/static/errors/`, entregues pelo `collectstatic` (bind mount `staticfiles/errors:/etc/nginx/errors`). 2. Listing do `nginx.conf` sincronizado (`Host $http_host` com preservação de porta). 3. Banner de versão do topo removido (rodapé + histórico voltam a ser a única marcação). |
 | 0.5.0 | 2026-10-08 | 1. `BaseModel` deixa de herdar `SoftDeleteMixin`: inclui apenas `TimestampMixin` — soft delete passa a ser **opt-in**, com nota de uso na seção 4.2; o mixin continua definido em `mixins.py` e exportado por `__init__.py`. 2. Docstring do `BaseModel` ajustada para "timestamp de criação/atualização". Projeto de referência atualizado em conjunto (verificado com `manage.py check` e `makemigrations --check`). |
