@@ -49,5 +49,24 @@ Guia completo — endurecimento de segurança, deploy, backends de e-mail — em
 
 ## Atualizando pelo template
 
-Com o `.copier-answers.yml` commitado, `copier update` traz as evoluções do
-template (diff 3-way; conflitos resolvidos na mão quando houver edição local).
+O `.copier-answers.yml` versionado registra de qual versão este projeto saiu;
+`copier update` aplica a diferença até a **última tag** publicada do template
+(diff 3-way: edições locais são preservadas; trecho editado aqui **e** mudado
+no template vira conflito com marcadores, resolvido na mão).
+
+```console
+$ git status                # árvore LIMPA: commit ou stash antes (regra de ouro)
+$ copier update --trust     # --trust reautoriza os tasks pós-cópia (idempotentes)
+$ uv run task test          # a suíte confirma que nada quebrou
+$ git add -A && git commit  # registrar a atualização
+```
+
+Notas:
+
+- Perguntas novas do template são feitas; as antigas vêm do answers file.
+- `--vcs-ref vX.Y.Z` mira uma versão específica (ex.: subir uma tag por vez).
+- Os tasks reexportam os `requirements*.txt`; o `.env` não é tocado (só nasce
+  se não existir). Depois da atualização: `docker compose up -d --build`.
+- Atualização que "não aparece" = tag nova ainda não publicada no repo do
+  template (`git push origin --tags` lá): o update só enxerga o que chegou
+  ao remote.
