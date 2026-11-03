@@ -3636,6 +3636,13 @@ def pytest_configure(config):
     settings.CELERY_TASK_ALWAYS_EAGER = True
     settings.CELERY_TASK_EAGER_PROPAGATES = True
 
+    # Hermeticidade: o serviço `test` do Compose sobe com env_file: .env — e
+    # o .env de um projeto atrás do nginx em produção tem TRUST_PROXY=True
+    # (configuração CORRETA nessa topologia). Os testes do get_client_ip e do
+    # lockout assumem o default (False): sem este pin, o .env da máquina
+    # vaza para a suíte. Testes que precisam de True usam override_settings.
+    settings.TRUST_PROXY = False
+
     from core.celery import app
 
     app.conf.task_always_eager = True
@@ -5934,9 +5941,9 @@ Para mais capacidade, implante o mesmo script em outras contas (mesma propriedad
 
 ---
 
-**Última Atualização**: 2026-11-01
+**Última Atualização**: 2026-11-03
 
-**Versão do Guia**: 0.7.1
+**Versão do Guia**: 0.7.2
 
 **Versão Django**: 5.2.x (LTS)
 
@@ -5952,6 +5959,7 @@ Para mais capacidade, implante o mesmo script em outras contas (mesma propriedad
 
 | Versão | Data | Mudanças |
 |---|---|---|
+| 0.7.2 | 2026-11-03 | `conftest.py` pina `TRUST_PROXY=False` — hermeticidade da suíte. O serviço `test` do Compose sobe com `env_file: .env`, e o `.env` de um projeto atrás do nginx em produção tem `TRUST_PROXY=True` (correto nessa topologia): sem o pin, o ambiente da máquina vazava para os testes e `test_fora_de_proxy_confiavel_ignora_xff` e `test_xff_forjado_nao_desvia_o_bloqueio` falhavam (diagnóstico reproduzido num projeto gerado real e na base com a variável injetada). |
 | 0.7.1 | 2026-11-01 | Correções da validação por execução + endurecimento. **Execução integral do runbook em diretório limpo** (FASE 1–4: 84 testes no container, login e2e por e-mail, guardrails, lockout do axes, commit inicial) encontrou 4 defeitos, corrigidos aqui: (1) o heredoc de segredos não preenchia `APPS_SCRIPT_TOKEN` — a chave vive comentada no `.env.example` e a asserção falhava na primeira execução; agora trata chave comentada; (2) os stubs do `startapp` não eram removidos — `shared/migrations` desligava o run-syncdb (o modelo de teste ficava sem tabela: 3 testes falhavam no container) e `tests.py`/`admin.py` colidiam com os pacotes `tests/` (a coleta do pytest explodia com erro de import); as seções 7/8 agora removem os stubs e a FASE 1 confere; (3) o item 6 da FASE 3 POSTava sem token CSRF — o pedido morria em 403 no middleware, antes do axes, e o lockout nunca disparava; reescrito com o padrão cookie+token do item 4; (4) tamanho esperado do `output.css` corrigido para 15–18 KB e a rajada do nginx documenta os 403 de CSRF esperados. Ainda nesta versão: listing de `accounts/tests/test_password_reset.py` reordenado (ruff I001, espelhando o repo) e **Apps Script endurecido no Apêndice A** — `doPost` passa a exigir token comparado à propriedade `TOKEN` dos Script Properties (nunca no código), repassa `cc`/`bcc` ao `GmailApp.sendEmail` e responde recusa na chave `error`, a única que o backend Python lê (a versão anterior usava `message`: falha virava sucesso silencioso); `doGet` segue sem token de propósito; nota de segurança substituída pelas instruções de publicação (Script Properties + redeploy mantendo a URL + validação fail-closed). |
 | 0.7.0 | 2026-11-01 | Realinhamento integral ao estado real do projeto base. 1. App `shared` documentado por inteiro (BaseModel em `TimeStampedModel`+`UUIDModel` como base obrigatória de todo modelo, `get_client_ip`, `/health/`, `SITE_NAME`, backends de e-mail console/SMTP/Apps Script com fila de cotas e gate, `send_email_task`) — o guia documentava `core/base_models/`, estrutura extinta. 2. `accounts` real: User por e-mail com ativação de uso único, reset que verifica e-mail, perfil, admin adaptado, 15 templates de `registration/` + sobrescrita do login do admin + página de lockout do axes. 3. django-axes documentado (duas camadas de 429: axes e nginx). 4. Dependências corrigidas: `python-decouple` + `dj-database-url` + `django-axes` no lugar de `python-dotenv`; banco via `DATABASE_URL` (`DB_ENGINE` extinto). 5. Suíte de testes completa (10 arquivos, 84 testes) + `conftest.py` + serviço `test` do Compose (Dockerfile multi-stage com locale-gen; `requirements-dev.txt` no fluxo). 6. FASE 2/3 reescritas: superusuário e login por e-mail, suíte como passo formal, lockout do axes verificado. 7. `CLAUDE.md`, `README` e `{{ site_name }}` no lugar de marca fixa. 8. Apêndice A com o script real do Apps Script (+ nota de segurança sobre o token não validado). |
 | 0.6.0 | 2026-10-16 | 1. Páginas de erro customizadas do Nginx ativadas (`error_page` 400/401/402→400.html, 403, 404, 500/502/503/504→500.html) com `proxy_intercept_errors on` e `location /errors/` interno; HTML autônomos em `core/static/errors/`, entregues pelo `collectstatic` (bind mount `staticfiles/errors:/etc/nginx/errors`). 2. Listing do `nginx.conf` sincronizado (`Host $http_host` com preservação de porta). 3. Banner de versão do topo removido (rodapé + histórico voltam a ser a única marcação). |

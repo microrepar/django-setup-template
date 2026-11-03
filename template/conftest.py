@@ -15,6 +15,13 @@ def pytest_configure(config):
     settings.CELERY_TASK_ALWAYS_EAGER = True
     settings.CELERY_TASK_EAGER_PROPAGATES = True
 
+    # Hermeticidade: o serviço `test` do Compose sobe com env_file: .env — e
+    # o .env de um projeto atrás do nginx em produção tem TRUST_PROXY=True
+    # (configuração CORRETA nessa topologia). Os testes do get_client_ip e do
+    # lockout assumem o default (False): sem este pin, o .env da máquina
+    # vaza para a suíte. Testes que precisam de True usam override_settings.
+    settings.TRUST_PROXY = False
+
     from core.celery import app
 
     app.conf.task_always_eager = True
