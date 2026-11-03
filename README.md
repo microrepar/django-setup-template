@@ -46,6 +46,27 @@ $ uv run task check --full # pipeline completo: tasks + uv sync + manage.py chec
 $ uv run task lint         # ruff do tooling
 ```
 
+## Publicando evoluções (commit + tag + push)
+
+Cada evolução deste repo vira **commit + tag `vX.Y.Z`** — projetos gerados
+atualizam por `copier update`, que diffa entre **tags**. Tag que não subiu é
+evolução que não chega a ninguém.
+
+```console
+$ git tag v0.6.2                          # tag lightweight (padrão da casa)
+$ git push origin master --tags           # branch + todas as tags pendentes
+$ git push origin v0.6.2                  # ou só a tag nova
+$ git push origin --tags --dry-run        # pré-visualizar sem enviar
+```
+
+Avisos:
+
+- **`git push origin master` NÃO leva tags** — branch e tag são refs
+  independentes; sem `--tags`, o `copier update` dos projetos gerados não
+  enxerga a evolução.
+- **`--follow-tags` não serve aqui**: ele só empurra tags *anotadas*, e as
+  deste repo são *lightweight* (criadas sem `-m`). Use `--tags`.
+
 ## Estrutura
 
 - `template/` — o conteúdo que o Copier gera (mais `.copier-answers.yml.jinja`
