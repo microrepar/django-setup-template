@@ -22,6 +22,12 @@ def pytest_configure(config):
     # vaza para a suíte. Testes que precisam de True usam override_settings.
     settings.TRUST_PROXY = False
 
+    # Hermeticidade da flag de homologação: o .env de quem está
+    # homologando pode ter EMAIL_SEND_TEST_TO preenchida (correto no
+    # ambiente dele) — sem este pin, o redirecionamento vaza para a
+    # suíte. Testes do modo usam override_settings.
+    settings.EMAIL_SEND_TEST_TO = ''
+
     from core.celery import app
 
     app.conf.task_always_eager = True

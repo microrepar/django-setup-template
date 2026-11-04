@@ -314,6 +314,23 @@ EMAIL_USE_TLS = config('EMAIL_USE_TLS', cast=bool, default=True)
 # disparar o retry da tarefa.
 EMAIL_TIMEOUT = config('EMAIL_TIMEOUT', cast=int, default=30)
 
+# Homologacao: caixa unica que recebe TODO disparo (qualquer backend)
+# enquanto EMAIL_SEND_TEST_TO estiver definida - o backend configurado
+# continua enviando de verdade, so muda o destinatario (o real segue
+# legivel no assunto e no cabecalho X-Original-To, ver shared/tasks.py).
+# Vazia/ausente = desligado. Presente e malformada = startup falha: valor
+# quebrado nao pode virar envio real para o destinatario original.
+EMAIL_SEND_TEST_TO = config('EMAIL_SEND_TEST_TO', default='')
+if EMAIL_SEND_TEST_TO:
+    endereco = EMAIL_SEND_TEST_TO.strip()
+    if not endereco or '@' not in endereco:
+        raise ImproperlyConfigured(
+            "EMAIL_SEND_TEST_TO mal formada. Use um endereco de e-mail "
+            "valido (com @) ou deixe a variavel vazia/ausente para "
+            "desligar o redirecionamento de teste."
+        )
+    EMAIL_SEND_TEST_TO = endereco
+
 APPS_SCRIPT_URL = config('APPS_SCRIPT_URL', default='')
 APPS_SCRIPT_TOKEN = config('APPS_SCRIPT_TOKEN', default='')
 APPS_SCRIPT_TIMEOUT = config('APPS_SCRIPT_TIMEOUT', cast=int, default=30)

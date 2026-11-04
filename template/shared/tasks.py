@@ -1,6 +1,10 @@
+import logging
+
 from celery import shared_task
 from django.conf import settings
-from django.core.mail import send_mail
+from django.core.mail import EmailMessage
+
+logger = logging.getLogger(__name__)
 
 
 @shared_task(
@@ -21,9 +25,33 @@ def send_email_task(subject, body, to, from_email=None, user_id=None):
     e este task, outra requisição pode consumir a última cota da fila, o
     usuário vê "enviamos" e o link nunca chega. Sem o registro, a conta
     órfã só existiria no log do worker.
+
+    Com EMAIL_SEND_TEST_TO definida, o disparo sai redirecionado para a
+    caixa de teste — o backend segue enviando de verdade, o destinatário
+    real fica preservado no assunto e no X-Original-To.
     """
+    extra_headers = None
+    if settings.EMAIL_SEND_TEST_TO:
+        # Homologação sem tocar na caixa do cidadão: o redirect acontece
+        # aqui, no chokepoint, depois do gate de cota e antes do envio —
+        # retries e flags de falha seguem contando o envio como real.
+        originais = ", ".join(to)
+        logger.warning(
+            "EMAIL_SEND_TEST_TO ativo: disparo para %s redirecionado para %s",
+            originais,
+            settings.EMAIL_SEND_TEST_TO,
+        )
+        subject = f"[TESTE → {originais}] {subject}"
+        to = [settings.EMAIL_SEND_TEST_TO]
+        extra_headers = {"X-Original-To": originais}
     try:
-        sent = send_mail(subject, body, from_email or settings.DEFAULT_FROM_EMAIL, to)
+        sent = EmailMessage(
+            subject,
+            body,
+            from_email or settings.DEFAULT_FROM_EMAIL,
+            to,
+            headers=extra_headers,
+        ).send()
     except (OSError, RuntimeError):
         if user_id is not None and _retries_exhausted():
             _set_activation_email_failed(user_id, True)
