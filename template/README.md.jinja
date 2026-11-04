@@ -8,7 +8,7 @@ Criado por **{{ author_name }}**{% if author_email %} (`{{ author_email }}`){% e
 
 Django 5.2 · autenticação por e-mail com ativação de uso único · Celery + Redis ·
 Docker Compose (Postgres, nginx com rate limit, worker) · HTMX + Tailwind ·
-settings fail-fast de segurança (detalhes no `.docs/DJANGO-SETUP.md`).
+settings fail-fast de segurança.
 
 ## Primeiros passos
 
@@ -44,8 +44,48 @@ Testes (pytest no container, Postgres do Compose):
 
     uv run task test
 
-Guia completo — endurecimento de segurança, deploy, backends de e-mail — em
-`.docs/DJANGO-SETUP.md`.
+## Operação
+
+### E-mail em produção (Google Apps Script)
+
+Sem servidor SMTP, o envio sai por um Web App do Apps Script que chama
+`MailApp.sendEmail` — o script de referência viaja em
+`.docs/apps_script_email.gs`.
+
+1. Crie o script em <https://script.google.com> e cole o conteúdo do `.gs`.
+2. Defina o token: Configurações do projeto → Propriedades do script →
+   propriedade `TOKEN` com o **mesmo valor** de `APPS_SCRIPT_TOKEN` no
+   `.env` (sem ela, o `doPost` recusa tudo — falha fechada de propósito).
+3. Implante como Web App (executar como **eu**, acesso: **qualquer pessoa**)
+   e copie a URL do `/exec` para `APPS_SCRIPT_URL` no `.env`.
+4. Atualizações do script: *Gerenciar implantações → ✏️ → Nova versão* —
+   mantém a URL do `/exec`; implantação nova gera outra URL.
+5. Valide: cadastro com token recebe o e-mail; POST sem token recebe
+   `{"error":"unauthorized"}`.
+
+Para mais capacidade, implante o mesmo script em outras contas Google (mesma
+propriedade `TOKEN` em cada uma) e liste as URLs separadas por vírgula em
+`APPS_SCRIPT_URL` — esgotada a cota da primeira (100/dia Gmail comum,
+1.500/dia Workspace, por conta), o backend roteia para a próxima.
+
+### Produção (HTTPS)
+
+Com `DEBUG=False`, o startup **exige** `SESSION_COOKIE_SECURE=True`,
+`CSRF_COOKIE_SECURE=True` e `SECURE_SSL_REDIRECT=True`; após validar o
+domínio, `SECURE_HSTS_SECONDS=31536000`. Detalhes comentados no
+`.env.example`; rode `python manage.py check --deploy` antes de publicar.
+
+### Adicionar dependências Python
+
+`pyproject.toml` é a fonte da verdade; `requirements*.txt` são exports —
+nunca os edite à mão nem instale com `pip` direto:
+
+    uv add "django-lib>=1.0.0"
+    uv lock
+    uv export --no-dev --no-hashes --output-file requirements.txt
+    uv export --no-hashes --output-file requirements-dev.txt
+    docker compose up -d --build
+    docker compose restart nginx
 
 ## Atualizando pelo template
 

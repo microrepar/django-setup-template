@@ -13,6 +13,7 @@ Estas regras se aplicam a todas as tarefas neste projeto, a menos que o usuário
 - Quando houver mais de uma interpretação possível, apresente-as em vez de escolher em silêncio.
 - Se existir uma abordagem mais simples do que a pedida, diga isso e argumente.
 - Se estiver confuso, pare e nomeie exatamente o que não está claro.
+- Se a ambiguidade afetar o que um teste deve afirmar, pergunte **antes** de escrever o teste (Regra 8).
 
 ## Regra 2 — Simplicidade primeiro
 - Escreva o código mínimo que resolve o problema. Nada especulativo.
@@ -29,10 +30,11 @@ Estas regras se aplicam a todas as tarefas neste projeto, a menos que o usuário
 
 ## Regra 4 — Execução orientada a objetivos
 - Transforme o pedido em critérios de sucesso verificáveis. Exemplos:
-  - "corrija o bug" → escreva um teste que reproduz o bug e faça-o passar;
-  - "adicione validação" → testes com entradas inválidas passando.
+  - "corrija o bug" → escreva um teste de reprodução que **falha antes** da correção (pelo motivo esperado) e passa depois;
+  - "adicione validação" → testes com entradas inválidas que falham antes da implementação e passam depois.
+- Como escrever, validar e proteger testes está na Regra 8.
 - Em tarefas com vários passos, declare um plano curto: `1. [passo] → verificar: [como]`.
-- Itere até verificar que os critérios foram atendidos.
+- Itere até verificar que os critérios foram atendidos, respeitando o limite de tentativas da Regra 8.
 - Critérios fortes permitem que você trabalhe de forma independente. Se o critério for vago ("faça funcionar"), peça esclarecimento antes de começar.
 
 ## Regra 5 — Use o modelo apenas para julgamentos
@@ -50,10 +52,41 @@ Estas regras se aplicam a todas as tarefas neste projeto, a menos que o usuário
 - "Parece independente" é uma suposição perigosa.
 - Se não souber por que o código está estruturado de determinada forma, pergunte.
 
-## Regra 8 — Testes verificam a intenção, não apenas o comportamento
-- Testes devem codificar **POR QUE** o comportamento importa, não apenas **O QUE** ele faz.
-- Um teste que não falha quando a regra de negócio muda está errado.
-- Nunca apague, desabilite (skip) ou enfraqueça um teste sem solicitação e autorização explícitas.
+## Regra 8 — Testes: oráculo independente e verificado
+Aplica-se quando há comportamento verificável. Em docs, config ou refatoração já coberta por testes, rode os testes existentes e não crie testes novos por ritual.
+
+**Antes de implementar (red)**
+- Declare o comportamento esperado em exemplos concretos de entrada/saída (e pré/pós-condições quando couber). Se houver ambiguidade, pergunte antes de escrever o teste (Regra 1).
+- Rode o teste e confirme que ele falha **pelo motivo esperado**, e não por erro de import, setup ou sintaxe. Registre a saída da falha no checkpoint (Regra 9).
+- Rode a suíte relevante e anote as falhas pré-existentes, para distinguir regressão de ruído.
+
+**Implementando (green)**
+- O teste é fixo: corrija o código, não o teste.
+- É proibido, para fazer um teste passar:
+  - editar, apagar, pular (`skip`/`xfail`/`@ignore`) ou afrouxar asserções;
+  - alterar fixtures, dados de teste, mocks, relógio, configuração do runner, dependências ou variáveis de ambiente;
+  - fazer hardcode do valor esperado ou reutilizar constantes que só existem nos testes;
+  - adicionar lógica que só executa sob teste (flags, hooks de teste).
+- Se o teste parecer errado ou conflitar com a especificação: **PARE**. Cite o requisito e a asserção em conflito e aguarde o usuário. Não "conserte" por conta própria.
+- Testes **pré-existentes** são imutáveis sem autorização explícita.
+- Testes que você criou **nesta mesma tarefa** podem ser ajustados, mas só após um diagnóstico escrito ("o bug está no código ou no teste?") com evidência. Toda alteração desse tipo deve constar no resumo.
+- Sem progresso após 5 tentativas (ajustável em "Configuração de testes do projeto"): pare e descreva as hipóteses testadas e o que as evidências indicam.
+
+**Qualidade**
+- Cada teste codifica uma regra de negócio e o porquê dela, não apenas o comportamento atual. Um teste que não falha quando a regra muda está errado.
+- Sem asserções tautológicas (`assert True`, comparar o resultado com ele mesmo) e sem mock do objeto sob teste. Mocke apenas fronteiras externas.
+- Verifique que o teste detecta quebra: quebre a lógica temporariamente, confirme que o teste falha e reverta **exatamente** essa alteração temporária (Regra 15).
+
+**Relato (Regra 11)**
+- Informe: comandos executados, nº de testes que passaram/falharam/foram pulados, testes criados ou alterados e qualquer teste que não pôde ser executado.
+
+### Configuração de testes do projeto
+*(preencha por projeto; vazio por padrão — sem entradas, valem os padrões da Regra 8)*
+- Comando para rodar a suíte: *(ex.: `pytest -q`)*
+- Caminhos de teste protegidos: *(ex.: `tests/`, `**/*.test.ts`)*
+- Limite de tentativas sem progresso: *(padrão: 5)*
+
+**Observação:** estas regras são instruções, e a obediência a elas não é garantida. Para garantias reais, reforce-as fora do prompt: um hook que bloqueia ou exige aprovação para edições em caminhos de teste protegidos, um hook que impede declarar "concluído" com a suíte falhando e uma checagem de CI sobre o diff (marcadores de skip, asserções removidas, mudanças na config do runner).
 
 ## Regra 9 — Checkpoint após cada etapa significativa
 - Resuma o que foi feito, o que foi verificado e o que falta.
@@ -67,6 +100,7 @@ Estas regras se aplicam a todas as tarefas neste projeto, a menos que o usuário
 ## Regra 11 — Falhe de forma explícita
 - "Concluído" está errado se algo foi pulado silenciosamente.
 - "Testes passam" está errado se algum teste foi pulado.
+- Ao relatar testes, siga o formato de relato da Regra 8: sem evidência (comando e contagens), não declare sucesso.
 - Por padrão, exponha a incerteza; nunca a esconda.
 
 ## Regra 12 — Nunca exponha credenciais nem dados sensíveis

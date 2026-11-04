@@ -1,9 +1,10 @@
 # Template Copier do django-setup-copier.
 #
-# Arquitetura "espelho + task": o conteúdo em template/ é uma cópia
-# byte-a-byte do projeto base (ver scripts/sync.py) e TODA a personalização
-# acontece no task pós-cópia (scripts/personalize.py) — os templates Django
-# do projeto viajam intactos, sem blocos {% raw %}.
+# Arquitetura "espelho + task": o conteúdo em template/ espelha o projeto
+# base da fábrica (extraído por .scripts/create-copier-template.py lá — em
+# .docs/ só apps_script_email.gs viaja) e TODA a personalização acontece no
+# task pós-cópia (scripts/personalize.py) — os templates Django do projeto
+# viajam intactos, sem blocos {% raw %}.
 
 _subdirectory: template
 _min_copier_version: "9.0.0"
