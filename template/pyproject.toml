@@ -10,6 +10,8 @@ dependencies = [
     "django>=5.2,<6.0",
     "django-axes>=8.3.1",
     "django-htmx>=1.29.0",
+    "django-simple-history>=3.13.0",
+    "gunicorn>=27.0.1",
     "psycopg2-binary>=2.9.13",
     "python-decouple>=3.8",
     "redis>=8.1.0",
@@ -35,6 +37,8 @@ test = { cmd = "docker compose run --rm test", help = "Roda o pytest no containe
 [tool.ruff.lint.per-file-ignores]
 # Migracoes sao geradas pelo Django; dicts/lists de classe sao o formato dele.
 "**/migrations/*.py" = ["RUF012"]
+# Meta.ordering e *CHOICES sao lists mutaveis por convencao do Django.
+"**/models.py" = ["RUF012"]
 
 [tool.ruff]
 # Template Copier aninhado: repo próprio, código de outro domínio.

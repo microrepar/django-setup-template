@@ -26,6 +26,10 @@ services:
     stdin_open: true
     tty: true
     restart: always
+    # Desenvolvimento: runserver com autoreload. Para servir o web em
+    # produção (sem bind mount de código), troque por gunicorn — a dep já
+    # vem no requirements.txt:
+    #   command: gunicorn core.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 180 --access-logfile - --error-logfile -
     command: python manage.py runserver 0.0.0.0:8000
     volumes:
       - .:/code

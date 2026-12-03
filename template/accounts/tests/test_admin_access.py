@@ -9,8 +9,7 @@ class AdminAccessMessageTestCase(TestCase):
 
     O template original do Django sugere 'login com uma conta diferente', sem
     oferecer botão algum — conta sem staff não ganha acesso ao admin trocando
-    de conta. O aviso precisa dizer isso com honestidade e oferecer a volta
-    ao site.
+    de conta. O aviso precisa dizer isso com honestidade.
     """
 
     def test_authenticated_non_staff_sees_denial_message(self):
@@ -26,7 +25,6 @@ class AdminAccessMessageTestCase(TestCase):
         self.assertContains(response, 'não tem permissão')
         self.assertContains(response, 'área administrativa')
         self.assertContains(response, 'semstaff@exemplo.com')
-        self.assertContains(response, 'Voltar ao início')
         # o convite sem botão do template original não pode voltar
         self.assertNotContains(response, 'conta diferente')
 

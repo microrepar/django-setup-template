@@ -4,6 +4,11 @@ import os
 # settings. O pytest-django, porém, pode configurar o Django ANTES de
 # importar este conftest — por isso o patch do pytest_configure abaixo.
 os.environ['CELERY_BROKER_URL'] = ''
+# Idem para o ambiente lógico: o .env de produção traz AMBIENTE=PROD
+# (correto lá) — sem este pin, o reload de settings nos testes herdaria a
+# checagem de cookies Secure da máquina. Os testes injetam o valor que
+# querem no os.environ (core/tests/test_settings.py).
+os.environ['AMBIENTE'] = ''
 
 
 def pytest_configure(config):
@@ -23,10 +28,10 @@ def pytest_configure(config):
     settings.TRUST_PROXY = False
 
     # Hermeticidade da flag de homologação: o .env de quem está
-    # homologando pode ter EMAIL_SEND_TEST_TO preenchida (correto no
+    # homologando pode ter SEND_TEST_EMAIL_TO preenchida (correto no
     # ambiente dele) — sem este pin, o redirecionamento vaza para a
     # suíte. Testes do modo usam override_settings.
-    settings.EMAIL_SEND_TEST_TO = ''
+    settings.SEND_TEST_EMAIL_TO = ''
 
     from core.celery import app
 

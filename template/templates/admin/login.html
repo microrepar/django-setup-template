@@ -1,10 +1,12 @@
 {% extends "admin/base_site.html" %}
 {% load i18n static %}
 
-{# Cópia do admin/login.html do Django 5.2 com UM parágrafo adaptado: o aviso
-   para autenticado sem permissão de staff (o original sugere "login com uma
-   conta diferente", sem oferecer botão — e conta comum não tem como acessar o
-   admin trocando de conta). Regenerar a partir do original em upgrade do Django. #}
+{# Cópia do admin/login.html do Django 5.2 com adaptações: o aviso para
+   autenticado sem permissão de staff (o original sugere "login com uma conta
+   diferente", sem oferecer botão — e conta comum não tem como acessar o admin
+   trocando de conta), o link de reset apontando para o password_reset do app
+   accounts e o link de signup só em desenvolvimento. Regenerar a partir do
+   original em upgrade do Django. #}
 
 {% block title %}{% if form.errors %}{% translate "Error:" %} {% endif %}{{ block.super }}{% endblock %}
 {% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static "admin/css/login.css" %}">
@@ -44,7 +46,7 @@
 <p class="errornote">
     Você está autenticado como {{ username }}, mas sua conta não tem permissão
     para acessar a área administrativa do sistema. Se precisar desse acesso,
-    solicite a um administrador. <a href="{% url 'home' %}">Voltar ao início</a>
+    solicite a um administrador.
 </p>
 {% endif %}
 
@@ -58,10 +60,12 @@
     {{ form.password.label_tag }} {{ form.password }}
     <input type="hidden" name="next" value="{{ next }}">
   </div>
-  {% url 'admin_password_reset' as password_reset_url %}
-  {% if password_reset_url %}
   <div class="password-reset-link">
-    <a href="{{ password_reset_url }}">{% translate 'Forgotten your login credentials?' %}</a>
+    <a href="{% url 'password_reset' %}">Esqueceu a senha?</a>
+  </div>
+  {% if debug %}
+  <div class="password-reset-link">
+    Não tem conta? <a href="{% url 'signup' %}">Cadastre-se</a>
   </div>
   {% endif %}
   <div class="submit-row">

@@ -1,7 +1,9 @@
 from typing import ClassVar
 
-from django.contrib.auth.models import AbstractUser
+from django.contrib.auth.models import AbstractUser, Group
 from django.db import models
+from simple_history import register
+from simple_history.models import HistoricalRecords
 
 from .managers import UserManager
 
@@ -22,6 +24,14 @@ class User(AbstractUser):
     # mas o link nunca chegou: registro consultável no admin. Apagado
     # quando um reenvio passa.
     activation_email_failed = models.BooleanField('e-mail de ativação não entregue', default=False)
+    # Histórico (simple-history): troca de permissão/acesso e composição de
+    # grupos (m2m_fields) ficam auditáveis. A senha fica fora do snapshot
+    # (o hash mora só na tabela oficial); o login marca skip no receiver
+    # próprio (accounts/apps.py) — last_login sozinho não vira histórico.
+    history = HistoricalRecords(
+        excluded_fields=('password',),
+        m2m_fields=('groups',),
+    )
 
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS: ClassVar[list] = ['first_name', 'last_name']
@@ -32,3 +42,9 @@ class User(AbstractUser):
         # Unicidade efetiva: e-mails diferem só por caixa não podem coexistir.
         self.email = (self.email or '').lower()
         super().save(*args, **kwargs)
+
+
+# Group é modelo do próprio Django (não recebe campo): o caminho documentado
+# do pacote para modelos de terceiros — HistoricalGroup nasce no app
+# accounts. O login e o cadastro não tocam Group: histórico puro.
+register(Group, app='accounts')

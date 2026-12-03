@@ -1,0 +1,12 @@
+/* Páginas de autenticação no estilo do login do admin (signup, reset de
+   senha): o login.css do Django só alarga os campos #id_username e
+   #id_password; esta regra cobre os demais campos dos formulários de
+   autenticação (e-mail, novas senhas, cadastro). Escopo restrito a
+   body.login — nenhuma outra página do admin é afetada. */
+.login .form-row input[type='email'],
+.login .form-row input[type='password'],
+.login .form-row input[type='text'] {
+    padding: 8px;
+    width: 100%;
+    box-sizing: border-box;
+}

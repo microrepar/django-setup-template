@@ -181,11 +181,17 @@ cython_debug/
 staticfiles/
 data/
 node_modules/
-core/static/core/css/output.css
 .superuser-password
 .claude/
 .ai-jail
+.agents/
 
 # Template Copier: repo git próprio e independente (será extraído daqui).
 # Sem remote, trackear criaria um gitlink quebrado (meio-submódulo).
 copier-template/
+
+# Metadados de zona do Windows (arquivos copiados/baixados no NTFS)
+*:Zone.Identifier
+
+# Backups de banco (pg_dump) locais
+backups/

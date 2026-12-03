@@ -1,6 +1,7 @@
 import re
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import TestCase
@@ -20,7 +21,9 @@ class PasswordResetFlowTestCase(TestCase):
     """Fluxo completo: pedido por e-mail, link com token, nova senha passando a valer."""
 
     def setUp(self):
-        self.user = User.objects.create_user(
+        # staff: o login oficial é o do admin, que exige staff — o alvo do
+        # teste é a troca de senha, e é ela que precisa autenticar depois
+        self.user = User.objects.create_superuser(
             'Usuario@Exemplo.com', OLD_PASSWORD, first_name='Usuário', last_name='de Teste',
             email_verified=True,
         )
@@ -90,12 +93,31 @@ class PasswordResetFlowTestCase(TestCase):
         self.user.refresh_from_db()
         self.assertFalse(self.user.check_password(OLD_PASSWORD))
         self.assertTrue(self.user.check_password(NEW_PASSWORD))
-        # POST no formulário (request real): a nova senha autentica pelo
-        # mesmo caminho que o usuário usa
+        # POST no formulário do admin (request real): a nova senha autentica
+        # pelo mesmo caminho que o usuário usa
         response = self.client.post(
-            reverse('login'), {'username': 'usuario@exemplo.com', 'password': NEW_PASSWORD}
+            reverse('admin:login'), {'username': 'usuario@exemplo.com', 'password': NEW_PASSWORD}
         )
-        self.assertRedirects(response, reverse('home'))
+        self.assertRedirects(response, reverse('admin:index'))
+
+    def test_paginas_de_reset_trazem_a_marca(self):
+        # site_title/site_header só são injetados pelo each_context do admin,
+        # nas views dele: nas views do app que estendem os templates do admin
+        # (reset, signup), quem cobre é o context processor — sem ele volta o
+        # default i18n "Administração do Django" no título e no cabeçalho
+        response = self.client.get(reverse('password_reset'))
+
+        self.assertContains(response, settings.SITE_NAME)
+        self.assertNotContains(response, 'Administração do Django')
+
+    def test_email_de_reset_traz_a_marca(self):
+        # o contexto padrão do Django põe o HOST em site_name (sem o app
+        # django.contrib.sites, get_current_site é RequestSite); o título do
+        # e-mail deve carregar a marca da aplicação (SITE_NAME)
+        self.request_reset()
+
+        self.assertIn(settings.SITE_NAME, mail.outbox[0].subject)
+        self.assertNotIn('testserver', mail.outbox[0].subject)
 
     def test_unknown_email_does_not_reveal_registered_accounts(self):
         # Mesma resposta de sucesso, nenhum e-mail enviado.

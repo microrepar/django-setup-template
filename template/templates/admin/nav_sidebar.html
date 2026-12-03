@@ -1,0 +1,29 @@
+{% load i18n %}
+{% comment %}
+Cópia do admin/nav_sidebar.html do Django 5.2 com adaptações: módulo
+"Configuração" com o link para /admin/env-info/ (shared.views.EnvInfoView),
+visível somente para superusuário — quem opera por dentro do admin não volta
+à home para achar a página, e staff não pode abri-la (gate na view).
+Regenerar a partir do original em upgrade do Django; conferir junto com
+index.html e login.html (ver shared.admin_templates para o alerta).
+NOTA: este é template raiz (não estende nada) — comentário multi-linha exige
+{% comment %}, não {# #} (que só comenta uma linha e vaza como texto).
+{% endcomment %}
+<button class="sticky toggle-nav-sidebar" id="toggle-nav-sidebar" aria-label="{% translate 'Toggle navigation' %}"></button>
+<nav class="sticky" id="nav-sidebar" aria-label="{% translate 'Sidebar' %}">
+  <input type="search" id="nav-filter"
+         placeholder="{% translate 'Start typing to filter…' %}"
+         aria-label="{% translate 'Filter navigation items' %}">
+  {% if user.is_superuser %}
+  <div class="module">
+    <table>
+      <caption><a class="section" href="{% url 'admin-env-info' %}">Configuração</a></caption>
+      <tr>
+        <th scope="row"><a href="{% url 'admin-env-info' %}">Configuração do ambiente</a></th>
+        <td></td>
+      </tr>
+    </table>
+  </div>
+  {% endif %}
+  {% include 'admin/app_list.html' with app_list=available_apps show_changelinks=False %}
+</nav>

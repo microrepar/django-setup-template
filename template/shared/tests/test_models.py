@@ -6,6 +6,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import models
 from django.test import TestCase
+from simple_history.models import HistoricalChanges
 
 from shared.models import BaseModel
 
@@ -69,7 +70,9 @@ class TestBaseModel(TestCase):
         mora dentro do repo, então "caminho sob BASE_DIR" não bastaria —
         django.contrib e axes instalados lá entrariam na somatória.
         O User é a exceção deliberada (AbstractUser, e-mail como
-        USERNAME_FIELD)."""
+        USERNAME_FIELD). Os Historical* gerados pelo simple-history são
+        tabelas de auditoria do pacote — não herdam o contrato (pk próprio
+        history_id, sem update()) e não são modelos declarados à mão."""
         base_dir = Path(settings.BASE_DIR)
         user_model = get_user_model()
 
@@ -78,6 +81,7 @@ class TestBaseModel(TestCase):
             for model in apps.get_models()
             if Path(model._meta.app_config.path).parent == base_dir
             and model is not user_model
+            and not issubclass(model, HistoricalChanges)
             and not issubclass(model, BaseModel)
         )
 

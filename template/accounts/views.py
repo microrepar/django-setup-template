@@ -1,23 +1,18 @@
 from django.conf import settings
 from django.contrib.auth import views as auth_views
-from django.contrib.auth.mixins import LoginRequiredMixin
-from django.contrib.auth.models import Permission
-from django.db.models import Q
+from django.http import Http404
 from django.template.loader import render_to_string
 from django.urls import reverse_lazy
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django.views.generic import CreateView, TemplateView
 
+from shared.admin import MOTIVO_TROCA_SENHA
 from shared.tasks import send_email_task
 
 from .forms import AuthenticationForm, SignupForm
 from .models import User
 from .tokens import activation_token_generator
-
-# Codename do Django é verbo_model ("add_user"); o nome salvo em Permission
-# é em inglês ("Can add user") — traduzimos o verbo para exibição.
-PERMISSION_VERBS = {'add': 'Adicionar', 'change': 'Alterar', 'delete': 'Excluir', 'view': 'Ver'}
 
 
 class LoginView(auth_views.LoginView):
@@ -38,6 +33,14 @@ class SignupView(CreateView):
     template_name = 'registration/signup.html'
     form_class = SignupForm
     success_url = reverse_lazy('activation_sent')
+
+    def dispatch(self, request, *args, **kwargs):
+        # cadastro público só existe em desenvolvimento: em produção o
+        # acesso de usuário é exclusivamente pelo admin, com contas
+        # criadas por um administrador
+        if not settings.DEBUG:
+            raise Http404
+        return super().dispatch(request, *args, **kwargs)
 
     def form_valid(self, form):
         # Cadastra sem logar: a posse do e-mail precisa ser comprovada pelo
@@ -100,31 +103,16 @@ class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
     """
 
     def form_valid(self, form):
+        # o reset define a senha FORA do admin (sem save_model): sem marcar
+        # o motivo, a troca ficaria com Change reason None no histórico
+        form.user._change_reason = MOTIVO_TROCA_SENHA
         response = super().form_valid(form)
         user = form.user
         if not user.email_verified or user.activation_email_failed:
+            # segunda save do fluxo: a verificação também é mudança
+            # registrável, com rótulo próprio
+            user._change_reason = 'Verificação de e-mail pelo reset de senha'
             user.email_verified = True
             user.activation_email_failed = False
             user.save(update_fields=['email_verified', 'activation_email_failed'])
         return response
-
-
-class ProfileView(LoginRequiredMixin, TemplateView):
-    template_name = 'registration/profile.html'
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        user = self.request.user
-        context['groups'] = user.groups.all()
-        # Permissões efetivas (próprias + herdadas de grupos). Superusuário
-        # tem todas por definição — listar o catálogo inteiro não informa.
-        permissions = (
-            Permission.objects.filter(Q(user=user) | Q(group__user=user)).distinct()
-            if not user.is_superuser
-            else Permission.objects.none()
-        )
-        context['permissions'] = [
-            f'{PERMISSION_VERBS.get(p.codename.split("_", 1)[0], p.codename)} {p.content_type.name}'
-            for p in permissions
-        ]
-        return context

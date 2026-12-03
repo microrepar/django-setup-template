@@ -5,16 +5,21 @@ FROM python:3.13-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
+# Timezone do container alinhada ao settings.TIME_ZONE: logs do container,
+# datas do nginx e mtimes saem em hora local (o banco segue gravando UTC —
+# o tzinfo vem da coluna). tzdata resolve o fuso com histórico de DST.
+ENV TZ=America/Sao_Paulo
+
 # Definir locale
 ENV LANG=pt_BR.UTF-8
 ENV LANGUAGE=pt_BR:pt
 ENV LC_ALL=pt_BR.UTF-8
 
-# Atualiza pacotes do sistema e instala o cliente do PostgreSQL, curl e locales;
-# gera pt_BR.UTF-8 para que os ENV de locale acima existam de fato (sem isso o
-# bash emite "setlocale: LC_ALL: cannot change locale" ao iniciar)
+# Atualiza pacotes do sistema e instala o cliente do PostgreSQL, curl, locales
+# e tzdata; gera pt_BR.UTF-8 para que os ENV de locale acima existam de fato
+# (sem isso o bash emite "setlocale: LC_ALL: cannot change locale" ao iniciar)
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends postgresql-client curl locales && \
+    apt-get install -y --no-install-recommends postgresql-client curl locales tzdata && \
     sed -i '/pt_BR.UTF-8/s/^# //g' /etc/locale.gen && \
     locale-gen && \
     apt-get clean && rm -rf /var/lib/apt/lists/*

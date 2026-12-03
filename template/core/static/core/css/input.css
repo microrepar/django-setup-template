@@ -1,10 +1,53 @@
+@import "./variables.css";
 @import "tailwindcss";
 
-/* Custom styles for Django */
+/* Design System de Cores (.docs/system-prompt-design-django.md):
+   as classes utilitárias do Tailwind herdam a paleta do projeto via override
+   de tema — gray/blue/red/green/yellow apontam para os tokens, assim as
+   páginas estilizadas com utilitários adotam o design system sem trocar
+   classe por classe. Os literais abaixo devem seguir as mesmas cores dos
+   tokens em variables.css (o Tailwind v4 não resolve var() no @theme). */
+@theme {
+  --color-blue-500: #3b82f6;  /* var(--color-hover-focus): rings e links ativos */
+  --color-blue-600: #2563eb;  /* var(--color-primary) */
+  --color-blue-700: #1d4ed8;  /* var(--btn-primary-hover) */
+  --color-blue-800: #1d4ed8;
+  --color-gray-50: #f9fafb;   /* var(--color-bg-secondary) */
+  --color-gray-100: #f3f4f6;
+  --color-gray-200: #e5e7eb;  /* var(--color-border) */
+  --color-gray-300: #d1d5db;
+  --color-gray-500: #6b7280;
+  --color-gray-600: #4b5563;
+  --color-gray-700: #374151;  /* var(--color-body) */
+  --color-gray-800: #1f2937;  /* var(--color-heading-sm) */
+  --color-gray-900: #111827;  /* var(--color-heading-lg) */
+  --color-red-500: #ef4444;
+  --color-red-600: #dc2626;   /* var(--color-danger) */
+  --color-red-800: #dc2626;
+  --color-green-500: #22c55e;
+  --color-green-800: #16a34a; /* var(--color-success) */
+  --color-yellow-800: #ca8a04; /* var(--color-warning) */
+}
+
 @layer base {
   body {
-    @apply bg-gray-50 text-gray-900 antialiased;
+    background-color: var(--color-bg);
+    color: var(--color-body);
+    @apply antialiased;
   }
+
+  /* Headings e texto de corpo vêm do design system, via CSS global —
+     templates não fixam cor inline. h5/h6 em tom neutro escuro. */
+  h1, h2, h3, h4 { color: var(--color-heading-lg); }
+  h5, h6 { color: var(--color-heading-sm); }
+
+  a { color: var(--color-link); }
+  a:hover, a:focus-visible { color: var(--color-hover-focus); }
+
+  hr, table, input, select, textarea { border-color: var(--color-border); }
+
+  /* Erros de validação (errorlist do Django, feedback de forms) */
+  .errorlist, .invalid-feedback { color: var(--color-danger); }
 }
 
 @layer components {
@@ -12,19 +55,62 @@
     @apply px-4 py-2 rounded-lg font-medium transition-colors duration-200 inline-block cursor-pointer border-0;
   }
 
+  /* 4 estados obrigatórios do design system: normal, hover, disabled e
+     secundário (outline). */
   .btn-primary {
-    @apply px-4 py-2 rounded-lg font-medium transition-colors duration-200 inline-block cursor-pointer border-0 bg-blue-600 text-white hover:bg-blue-700;
+    @apply px-4 py-2 rounded-lg font-medium transition-colors duration-200 inline-block cursor-pointer border-0;
+    background-color: var(--btn-primary-bg);
+    color: var(--btn-primary-label);
+  }
+  .btn-primary:hover {
+    background-color: var(--btn-primary-hover);
+    color: var(--btn-primary-label);
+  }
+  .btn-primary:disabled {
+    background-color: var(--color-border);
+    color: var(--color-body);
+    opacity: 0.6;
+    cursor: not-allowed;
   }
 
   .btn-secondary {
-    @apply px-4 py-2 rounded-lg font-medium transition-colors duration-200 inline-block cursor-pointer border-0 bg-gray-200 text-gray-800 hover:bg-gray-300;
+    @apply px-4 py-2 rounded-lg font-medium transition-colors duration-200 inline-block cursor-pointer;
+    background-color: var(--btn-secondary-bg);
+    color: var(--btn-secondary-label);
+    border: 1px solid var(--btn-secondary-border);
+  }
+  .btn-secondary:hover {
+    color: var(--color-hover-focus);
+    border-color: var(--color-hover-focus);
   }
 
   .card {
-    @apply bg-white rounded-lg shadow-md p-6;
+    @apply rounded-lg shadow-md p-6;
+    background-color: var(--color-bg-secondary);
   }
 
   .form-input {
-    @apply w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none;
+    @apply w-full px-4 py-2 rounded-lg outline-none;
+    border: 1px solid var(--color-border);
+    /* card é bg-secondary; input sem fundo fica cinza (cara de desabilitado) */
+    background-color: var(--color-bg);
   }
+  .form-input:focus {
+    border-color: var(--color-hover-focus);
+    box-shadow: 0 0 0 2px var(--color-hover-focus);
+  }
+
+  /* Mensagens do Django (messages framework): barra de status na cor do
+     nível sobre fundo secundário — texto em --color-body garante WCAG AA,
+     já que os status puros sobre fundo claro falham contraste. */
+  .alert {
+    @apply mb-2 px-4 py-3 rounded-lg;
+    background-color: var(--color-bg-secondary);
+    color: var(--color-body);
+    border-left: 4px solid var(--color-border);
+  }
+  .alert-success { border-left-color: var(--color-success); }
+  .alert-error   { border-left-color: var(--color-danger); }
+  .alert-warning { border-left-color: var(--color-warning); }
+  .alert-info    { border-left-color: var(--color-info); }
 }

@@ -14,6 +14,10 @@ from shared.email_backends import (
 
 SCRIPT_URL = "https://script.google.com/macros/s/SCRIPT_ID/exec"
 SCRIPT_URL_2 = "https://script.google.com/macros/s/OUTRO_SCRIPT_ID/exec"
+# token com o formato real de deploy (curto demais no SCRIPT_ID de teste
+# não provava a máscara)
+TOKEN_LONGO = "AKfycbx1234567890abcdefghijklmnopqrstu"
+URL_LONGA = f"https://script.google.com/macros/s/{TOKEN_LONGO}/exec"
 
 
 def ok_response(body=b'{"ok": true}'):
@@ -259,6 +263,35 @@ class AppsScriptEmailBackendTestCase(SimpleTestCase):
             with self.assertRaisesMessage(RuntimeError, "toda a fila"):
                 self.backend().send_messages([self.make_message()])
         self.assertEqual(urlopen.call_count, 2)  # só GETs, nenhum POST
+
+    @mock.patch("shared.email_backends.urllib_request.urlopen")
+    def test_excecao_de_cota_nao_exibe_a_url_inteira(self, urlopen):
+        # a exceção viaja para detalhe de log e mensagem de admin: a URL
+        # é credencial de fato — quem a tem dispara e-mail pela conta do
+        # script — então só início e fim do token podem aparecer
+        with override_settings(APPS_SCRIPT_URL=URL_LONGA):
+            urlopen.side_effect = [quota_response(0)]
+
+            with self.assertRaises(RuntimeError) as contexto:
+                self.backend().send_messages([self.make_message()])
+
+        mensagem = str(contexto.exception)
+        self.assertNotIn(TOKEN_LONGO, mensagem)
+        self.assertIn("AKfycb…rstu", mensagem)
+
+    @mock.patch("shared.email_backends.urllib_request.urlopen")
+    def test_log_de_roteamento_nao_exibe_a_url_inteira(self, urlopen):
+        # o warning de roteamento lista a URL esgotada e a destino: nenhum
+        # dos dois pode sair inteiro no log
+        with override_settings(APPS_SCRIPT_URL=f"{URL_LONGA},{SCRIPT_URL_2}"):
+            urlopen.side_effect = [quota_response(0), quota_response(5), ok_response()]
+
+            with self.assertLogs("shared.email_backends", level="WARNING") as logs:
+                self.backend().send_messages([self.make_message()])
+
+        saida = "\n".join(logs.output)
+        self.assertNotIn(TOKEN_LONGO, saida)
+        self.assertIn("AKfycb…rstu", saida)
 
     @mock.patch("shared.email_backends.urllib_request.urlopen")
     def test_fila_inteira_esgotada_e_silenciosa_retorna_zero(self, urlopen):

@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>429 — Conta Bloqueada</title>
+    <link rel="stylesheet" href="/static/core/css/variables.css">
     <style>
         *, *:before, *:after {
             box-sizing: border-box;
@@ -13,16 +14,16 @@
         }
         body {
             font-family: sans-serif;
-            background-color: #f2f2f2;
+            background-color: var(--color-bg-secondary);
             height: 100%;
             padding: 10px;
         }
         a {
-            color: #494949;
+            color: var(--color-link);
             text-decoration: none;
         }
         a:hover {
-            color: #6b6b6b;
+            color: var(--color-hover-focus);
             text-decoration: none;
         }
         .text-wrapper {
@@ -35,13 +36,13 @@
         .title {
             font-size: 5em;
             font-weight: 700;
-            color: #494949;
+            color: var(--color-heading-lg);
             text-align: center;
         }
         .subtitle {
             font-size: 40px;
             font-weight: 700;
-            color: #6b6b6b;
+            color: var(--color-heading-sm);
             text-align: center;
         }
         .isi {
@@ -49,23 +50,23 @@
             text-align: center;
             margin: 30px;
             padding: 20px;
-            color: #494949;
+            color: var(--color-body);
             max-width: 600px;
         }
         .button {
             margin-top: 30px;
             font-weight: 700;
-            border: 2px solid #494949;
+            border: 2px solid var(--btn-secondary-border);
             padding: 15px;
             text-transform: uppercase;
-            color: #494949;
+            color: var(--btn-secondary-label);
             border-radius: 26px;
             transition: all 0.2s ease-in-out;
             display: inline-block;
         }
         .button:hover {
-            background-color: #494949;
-            color: #f2f2f2;
+            background-color: var(--btn-primary-bg);
+            color: var(--btn-primary-label);
         }
     </style>
 </head>

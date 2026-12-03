@@ -1,19 +1,34 @@
-{% extends 'base.html' %}
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
 
-{% block title %}Confirme seu e-mail - {{ site_name }}{% endblock %}
+{# Aviso pós-cadastro no mesmo desenho do login do admin (login.css, cartão
+   centralizado) — não há original no Django: a estrutura é a do nosso
+   admin/login.html e o texto é o mesmo da versão anterior. #}
+
+{% block title %}Confirme seu e-mail | {{ site_title }}{% endblock %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static "admin/css/login.css" %}">
+<link rel="stylesheet" href="{% static "core/css/admin-auth.css" %}">
+{% endblock %}
+{% block bodyclass %}{{ block.super }} login{% endblock %}
+{% block usertools %}{% endblock %}
+{% block nav-global %}{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block nav-breadcrumbs %}{% endblock %}
 
 {% block content %}
-<div class="max-w-md mx-auto mt-16">
-    <div class="card text-center">
-        <h1 class="text-2xl font-semibold mb-4">Confirme seu e-mail</h1>
-        <p class="text-gray-600 mb-2">
-            Enviamos um link de ativação para o endereço informado no cadastro.
-            Acesse-o para concluir a criação da sua conta.
-        </p>
-        <p class="text-gray-500 text-sm mb-6">
-            O link expira em algum tempo.
-        </p>
-        <a href="{% url 'login' %}" class="btn-primary">Voltar para entrar</a>
-    </div>
+
+<div id="content-main">
+
+<p>Enviamos um link de ativação para o endereço informado no cadastro.
+Acesse-o para concluir a criação da sua conta.</p>
+
+<p>O link expira em algum tempo.</p>
+
+<div class="password-reset-link">
+  <a href="{% url 'admin:login' %}">Voltar para entrar</a>
 </div>
+
+</div>
+
 {% endblock %}

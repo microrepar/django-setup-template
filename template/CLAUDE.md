@@ -120,11 +120,12 @@ Aplica-se quando há comportamento verificável. Em docs, config ou refatoraçã
 - O autor do commit é somente o usuário configurado no git. Não altere `git config` de autoria.
 - Siga o formato de mensagens de commit já usado no projeto (Regra 10).
 
-## Regra 14 — Nunca commitar diretamente em `main` ou `master`
-- Antes de qualquer commit, verifique a branch atual (`git branch --show-current`).
-- Se a branch atual for `main` ou `master` (ou equivalente de produção do projeto, ex.: `trunk`), **não** execute `git commit`. Pare e:
-  1. Crie e mude para uma branch nova (ex.: `git checkout -b <tipo>/<descrição-curta>`);
-  2. Só então commite.
+## Regra 14 — Nunca editar nem commitar diretamente em `main` ou `master`
+- **Passo zero de toda tarefa:** antes da primeira edição de qualquer arquivo, verifique a branch atual (`git branch --show-current`). Se for `main` ou `master` (ou equivalente de produção do projeto, ex.: `trunk`), crie e mude para uma branch nova (`git checkout -b <tipo>/<descrição-curta>`) **antes de editar qualquer coisa** — mudança não commitada no working tree da branch protegida já é violação, mesmo sem commit.
+- Antes de qualquer commit, verifique a branch atual novamente (`git branch --show-current`).
+- Se a branch atual for `main` ou `master`, **não** execute `git commit` nem edite arquivos no working tree dela. Pare e:
+  1. Crie e mude para uma branch nova (ex.: `git checkout -b <tipo>/<descrição-curta>`) — as mudanças não commitadas acompanham o checkout;
+  2. Só então edite/commite.
 - Nunca use `push --force` (nem `--force-with-lease`) em `main`/`master`.
 - Isso vale mesmo que o usuário peça para commitar "direto" — nesse caso, avise sobre o risco e peça confirmação explícita antes de prosseguir na branch protegida.
 - Ao final, informe em qual branch o commit foi feito.

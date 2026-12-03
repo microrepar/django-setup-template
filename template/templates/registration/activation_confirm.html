@@ -1,23 +1,37 @@
-{% extends 'base.html' %}
+{% extends "admin/base_site.html" %}
+{% load i18n static %}
 
-{% block title %}Ativação de conta - {{ site_name }}{% endblock %}
+{# Resultado do link de ativação no mesmo desenho do login do admin
+   (login.css, cartão centralizado) — não há original no Django: a estrutura
+   é a do nosso admin/login.html e o texto é o mesmo da versão anterior. #}
+
+{% block title %}Ativação de conta | {{ site_title }}{% endblock %}
+{% block extrastyle %}{{ block.super }}<link rel="stylesheet" href="{% static "admin/css/login.css" %}">
+<link rel="stylesheet" href="{% static "core/css/admin-auth.css" %}">
+{% endblock %}
+{% block bodyclass %}{{ block.super }} login{% endblock %}
+{% block usertools %}{% endblock %}
+{% block nav-global %}{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block nav-breadcrumbs %}{% endblock %}
 
 {% block content %}
-<div class="max-w-md mx-auto mt-16">
-    <div class="card text-center">
-        {% if validlink %}
-            <h1 class="text-2xl font-semibold mb-4">E-mail confirmado</h1>
-            <p class="text-gray-600 mb-6">
-                Sua conta está ativa. Você já pode entrar.
-            </p>
-            <a href="{% url 'login' %}" class="btn-primary">Entrar</a>
-        {% else %}
-            <h1 class="text-2xl font-semibold mb-4">Link inválido</h1>
-            <p class="text-gray-600 mb-6">
-                O link de ativação é inválido ou expirou.
-            </p>
-            <a href="{% url 'signup' %}" class="btn-primary">Criar conta</a>
-        {% endif %}
-    </div>
+
+<div id="content-main">
+
+{% if validlink %}
+<p>E-mail confirmado. Sua conta está ativa — você já pode entrar.</p>
+<div class="password-reset-link">
+  <a href="{% url 'admin:login' %}">Entrar</a>
 </div>
+{% else %}
+<p>Link inválido: o link de ativação é inválido ou expirou.</p>
+<div class="password-reset-link">
+  <a href="{% url 'signup' %}">Criar conta</a>
+</div>
+{% endif %}
+
+</div>
+
 {% endblock %}

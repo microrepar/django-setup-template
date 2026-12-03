@@ -1,6 +1,7 @@
 from typing import ClassVar
 
 from django import forms
+from django.contrib.admin.forms import AdminAuthenticationForm
 from django.contrib.auth.forms import (
     AuthenticationForm as DjangoAuthenticationForm,
 )
@@ -19,6 +20,46 @@ from shared.email_backends import quota_chain_available
 from shared.tasks import send_email_task
 
 from .models import User
+
+
+class AdminLoginForm(AdminAuthenticationForm):
+    """Login do admin com mensagem honesta para conta ativa sem staff.
+
+    E-mail não verificado (sem staff) recebe o aviso de ativação pendente
+    antes do aviso de falta de equipe — o problema real vem primeiro.
+
+    O formulário padrão do admin responde a credenciais CORRETAS de um
+    não-staff com o mesmo texto de credenciais erradas ("insira um e-mail e
+    senha corretos para uma conta de equipe"), que parece senha perdida e
+    induz redefinição à toa. A mensagem explícita só alcança quem já provou
+    posse das credenciais — a revelação da existência da conta não abre
+    caminho a ninguém que não a tenha.
+    """
+
+    def confirm_login_allowed(self, user):
+        # AdminAuthenticationForm.confirm_login_allowed levantaria o erro
+        # genérico de credenciais para ativo-não-staff; chamamos só o elo da
+        # AuthenticationForm (mensagem de conta desativada) e tratamos os
+        # demais casos aqui.
+        DjangoAuthenticationForm.confirm_login_allowed(self, user)
+        # O gate de verificação vem antes do de staff: para a conta sem
+        # e-mail verificado, o problema real é a ativação pendente — a
+        # mensagem de falta de equipe induziria a pedir uma liberação que
+        # não resolve nada. Staff passa: contas de createsuperuser nascem
+        # sem e-mail verificado e não podem ficar trancadas fora do admin.
+        if not user.email_verified and not user.is_staff:
+            raise forms.ValidationError(
+                'A sua conta ainda não foi ativada. Acesse o link enviado para o e-mail '
+                'informado no cadastro para ativar a conta.',
+                code='email_not_verified',
+            )
+        if user.is_staff:
+            return
+        raise forms.ValidationError(
+            'Você ainda não tem permissão de acesso ao sistema. '
+            'Solicite a liberação a um administrador.',
+            code='no_staff_permission',
+        )
 
 
 class AuthenticationForm(DjangoAuthenticationForm):
@@ -40,8 +81,8 @@ class AuthenticationForm(DjangoAuthenticationForm):
         # trancadas fora do admin.
         if not user.email_verified and not user.is_staff:
             raise forms.ValidationError(
-                'Seu e-mail ainda não foi verificado. Acesse o link enviado no '
-                'cadastro para ativar a conta.',
+                'A sua conta ainda não foi ativada. Acesse o link enviado para o '
+                'e-mail informado no cadastro para ativar a conta.',
                 code='email_not_verified',
             )
 
@@ -111,6 +152,14 @@ class SignupForm(UserCreationForm):
         # O probe da cota só importa com o formulário válido: sem isso, todo
         # submit inválido gastaria uma consulta ao Google.
         if self.errors:
+            return cleaned_data
+        # Exceção do superuser: no admin, a conta nasce com a senha definida
+        # no formulário e NENHUM e-mail de ativação é enviado — o gate
+        # protege o cadastro público, que depende do link. request chega via
+        # UserAdmin.get_form; sem request (cadastro público), a checagem
+        # prevalece.
+        request = getattr(self, 'request', None)
+        if request is not None and request.user.is_superuser:
             return cleaned_data
         # Gate síncrono: sem cota na fila de envio, a conta nem nasce —
         # cadastro sem e-mail de ativação é conta morta.

@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth import views as auth_views
 from django.urls import path
 from django.views.generic import TemplateView
@@ -7,16 +8,17 @@ from .forms import PasswordResetForm
 
 urlpatterns = [
     path('signup/', views.SignupView.as_view(), name='signup'),
-    path('profile/', views.ProfileView.as_view(), name='profile'),
-    # Autenticação (equivalente a django.contrib.auth.urls), com o LoginView
-    # do projeto, que bloqueia e-mail não verificado.
-    path('login/', views.LoginView.as_view(), name='login'),
-    path('logout/', auth_views.LogoutView.as_view(), name='logout'),
-    path('password_change/', auth_views.PasswordChangeView.as_view(), name='password_change'),
-    path('password_change/done/', auth_views.PasswordChangeDoneView.as_view(), name='password_change_done'),
+    # Fluxo de redefinição de senha. Login, logout, perfil e troca de senha
+    # ficam no admin (/admin/) — o app não tem páginas para usuário logado.
+    # extra_email_context sobrescreve o site_name que o Django monta com o
+    # host da requisição (RequestSite, sem django.contrib.sites): o título
+    # do e-mail carrega a marca da aplicação, não o endereço de acesso.
     path(
         'password_reset/',
-        auth_views.PasswordResetView.as_view(form_class=PasswordResetForm),
+        auth_views.PasswordResetView.as_view(
+            form_class=PasswordResetForm,
+            extra_email_context={'site_name': settings.SITE_NAME},
+        ),
         name='password_reset',
     ),
     path('password_reset/done/', auth_views.PasswordResetDoneView.as_view(), name='password_reset_done'),

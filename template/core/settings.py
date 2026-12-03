@@ -101,23 +101,58 @@ if any(not origin.startswith(('http://', 'https://')) for origin in CSRF_TRUSTED
         "CSRF_TRUSTED_ORIGINS exige o esquema (http:// ou https://) em cada origem."
     )
 
-# Nome de exibição do projeto (navbar, títulos, rodapé) — chega aos templates
-# pelo context processor shared.context_processors.site_name. Trocar aqui (ou
-# no .env) re-marca todas as páginas, sem tocar em HTML.
+# Nome de exibição do projeto: marca o admin (site_title/site_header em
+# core/urls.py), as páginas de autenticação e os e-mails automáticos
+# (context processor shared.context_processors.site_name). Trocar aqui (ou
+# no .env) re-marca o sistema, sem tocar em HTML.
 SITE_NAME = config('SITE_NAME', default='django-setup-copier')
 
-# SECURITY: transporte e cookies por ambiente. Em producao (DEBUG=False) as flags
-# abaixo sao OBRIGATORIAS - o startup falha se estiverem desligadas.
+# URL pública base do ambiente, sem barra final: monta links absolutos em
+# e-mails automáticos (ativação, reset, disparos de task) e identifica a
+# origem quando vários ambientes compartilham a mesma caixa de entrada.
+SITE_URL = config('SITE_URL', default='http://localhost:8000').rstrip('/')
+
+# Ambiente lógico do deploy: PROD, HOMOLOG ou DEV. Só o PROD rearma a
+# exigência de cookies Secure com DEBUG=False (checagem logo abaixo);
+# HOMOLOG/DEV rodam HTTP puro sem bloqueio. Ausente/vazia vale DEV. Valor
+# presente e fora da lista = startup falha, no mesmo padrão de
+# SEND_TEST_EMAIL_TO: valor quebrado não pode desarmar a checagem de
+# produção em silêncio.
+AMBIENTE = config('AMBIENTE', default='DEV').strip().upper() or 'DEV'
+if AMBIENTE not in ('PROD', 'HOMOLOG', 'DEV'):
+    raise ImproperlyConfigured(
+        "AMBIENTE invalida. Use PROD, HOMOLOG ou DEV no .env "
+        "(ausente/vazia vale DEV)."
+    )
+
+# SECURITY: transporte e cookies por ambiente. O redirect HTTP->HTTPS e o
+# HSTS ficam na camada do nginx que termina o TLS — aqui,
+# SECURE_SSL_REDIRECT=False e NENHUMA SECURE_HSTS_*: a fonte única do
+# header Strict-Transport-Security é o nginx.conf (max-age=300, rampa
+# conservadora para permitir reversão rápida), evitando headers
+# duplicados/dessincronizados entre as camadas. A exigência de
+# SESSION/CSRF_COOKIE_SECURE=True com DEBUG=False vale só em PROD — a
+# homologação pode rodar em http://<ip-do-servidor> sem domínio/TLS, e
+# navegadores descartam cookie Secure em HTTP puro (o login nem gruda).
+# As flags ficam por conta do .env: ligar as duas quando o acesso passar
+# por HTTPS; com False, sessão e CSRF trafegam sem criptografia na rede.
 SESSION_COOKIE_SECURE = config('SESSION_COOKIE_SECURE', cast=bool, default=False)
 CSRF_COOKIE_SECURE = config('CSRF_COOKIE_SECURE', cast=bool, default=False)
-SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', cast=bool, default=False)
-SECURE_HSTS_SECONDS = config('SECURE_HSTS_SECONDS', cast=int, default=0)
-SECURE_HSTS_INCLUDE_SUBDOMAINS = SECURE_HSTS_SECONDS > 0
-SECURE_HSTS_PRELOAD = SECURE_HSTS_SECONDS > 0
+
+if AMBIENTE == 'PROD' and not DEBUG and not (
+    SESSION_COOKIE_SECURE and CSRF_COOKIE_SECURE
+):
+    raise ImproperlyConfigured(
+        "Em AMBIENTE=PROD com DEBUG=False sao obrigatorios "
+        "SESSION_COOKIE_SECURE=True e CSRF_COOKIE_SECURE=True no .env "
+        "(servico atras de HTTPS). O redirect HTTP->HTTPS e o HSTS ficam "
+        "no nginx (ver nginx.conf)."
+    )
+SECURE_SSL_REDIRECT = False
 
 # True por padrao no Django; explicitado para nao depender de default implicito.
 SESSION_COOKIE_HTTPONLY = True
-CSRF_COOKIE_HTTPONLY = True  # o token chega ao HTMX via hx-headers no template (base.html)
+CSRF_COOKIE_HTTPONLY = True  # o token chega ao HTMX via hx-headers no template
 SESSION_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SAMESITE = 'Lax'
 
@@ -125,13 +160,6 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'same-origin'
 X_FRAME_OPTIONS = 'DENY'
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
-
-if not DEBUG and not (SESSION_COOKIE_SECURE and CSRF_COOKIE_SECURE and SECURE_SSL_REDIRECT):
-    raise ImproperlyConfigured(
-        "Com DEBUG=False e obrigatorio definir SESSION_COOKIE_SECURE=True, "
-        "CSRF_COOKIE_SECURE=True e SECURE_SSL_REDIRECT=True no .env (servico atras de HTTPS). "
-        "Ajuste tambem SECURE_HSTS_SECONDS (ex.: 31536000) depois de validar o dominio."
-    )
 
 
 # Application definition
@@ -145,15 +173,20 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'axes',
     'django_htmx',
+    'simple_history',
     'shared',
     'accounts',
 ]
 
 AUTH_USER_MODEL = 'accounts.User'
 
-# Login/Logout redirects
-LOGIN_REDIRECT_URL = 'home'
-LOGOUT_REDIRECT_URL = 'home'
+# O login oficial é o do admin: LOGIN_URL aponta para ele (login_required e
+# sessão expirada vão para o admin) e o destino pós-login é o índice do
+# admin. LOGOUT_REDIRECT_URL=None: o logout pelo admin renderiza a página
+# de logout padrão dele.
+LOGIN_URL = '/admin/login/'
+LOGIN_REDIRECT_URL = '/admin/'
+LOGOUT_REDIRECT_URL = None
 
 # Backends de autenticação: o AxesStandaloneBackend precisa vir em primeiro
 # lugar para contar as tentativas antes do ModelBackend decidir o login.
@@ -212,6 +245,9 @@ MIDDLEWARE = [
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'django_htmx.middleware.HtmxMiddleware',
+    # simple-history: registros de histórico levam o usuário logado
+    # (quem fez cada mudança fica auditável). Axes segue por último.
+    'simple_history.middleware.HistoryRequestMiddleware',
     # Por último: converte o PermissionDenied do AxesStandaloneBackend na
     # resposta 429 com o template de lockout.
     'axes.middleware.AxesMiddleware',
@@ -309,31 +345,31 @@ EMAIL_PORT = config('EMAIL_PORT', cast=int, default=587)
 EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
 EMAIL_USE_TLS = config('EMAIL_USE_TLS', cast=bool, default=True)
-# Timeout de socket do backend SMTP. O default do Django (None) espera
-# INDEFINIDAMENTE - um SMTP travado penduraria o worker Celery sem nunca
-# disparar o retry da tarefa.
+# Timeout de envio, UMA variavel para todos os backends: o SMTP (o default
+# do Django, None, espera INDEFINIDAMENTE - um servidor travado penduraria o
+# worker Celery sem nunca disparar o retry da tarefa) e o caminho do Apps
+# Script (urlopen + consulta de cota, ver shared/email_backends.py).
 EMAIL_TIMEOUT = config('EMAIL_TIMEOUT', cast=int, default=30)
 
 # Homologacao: caixa unica que recebe TODO disparo (qualquer backend)
-# enquanto EMAIL_SEND_TEST_TO estiver definida - o backend configurado
+# enquanto SEND_TEST_EMAIL_TO estiver definida - o backend configurado
 # continua enviando de verdade, so muda o destinatario (o real segue
 # legivel no assunto e no cabecalho X-Original-To, ver shared/tasks.py).
 # Vazia/ausente = desligado. Presente e malformada = startup falha: valor
 # quebrado nao pode virar envio real para o destinatario original.
-EMAIL_SEND_TEST_TO = config('EMAIL_SEND_TEST_TO', default='')
-if EMAIL_SEND_TEST_TO:
-    endereco = EMAIL_SEND_TEST_TO.strip()
+SEND_TEST_EMAIL_TO = config('SEND_TEST_EMAIL_TO', default='')
+if SEND_TEST_EMAIL_TO:
+    endereco = SEND_TEST_EMAIL_TO.strip()
     if not endereco or '@' not in endereco:
         raise ImproperlyConfigured(
-            "EMAIL_SEND_TEST_TO mal formada. Use um endereco de e-mail "
+            "SEND_TEST_EMAIL_TO mal formada. Use um endereco de e-mail "
             "valido (com @) ou deixe a variavel vazia/ausente para "
             "desligar o redirecionamento de teste."
         )
-    EMAIL_SEND_TEST_TO = endereco
+    SEND_TEST_EMAIL_TO = endereco
 
 APPS_SCRIPT_URL = config('APPS_SCRIPT_URL', default='')
 APPS_SCRIPT_TOKEN = config('APPS_SCRIPT_TOKEN', default='')
-APPS_SCRIPT_TIMEOUT = config('APPS_SCRIPT_TIMEOUT', cast=int, default=30)
 
 # Celery
 CELERY_BROKER_URL = config('CELERY_BROKER_URL', default=None)

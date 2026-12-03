@@ -7,7 +7,8 @@ from django.core import mail
 from django.core.exceptions import ImproperlyConfigured
 from django.test import TestCase, override_settings
 
-from shared.tasks import send_email_task
+from shared.email_texto import com_rodape_automatico
+from shared.tasks import redirecionar_para_teste, send_email_task
 
 User = get_user_model()
 
@@ -33,7 +34,7 @@ class ActivationEmailFailureRecordTestCase(TestCase):
     def test_sucesso_apaga_o_registro_de_falha(self):
         User.objects.filter(pk=self.user.pk).update(activation_email_failed=True)
 
-        with mock.patch('shared.tasks.EmailMessage'):
+        with mock.patch('shared.tasks.EmailMultiAlternatives'):
             send_email_task.run('assunto', 'corpo', [self.user.email], user_id=self.user.pk)
 
         self.user.refresh_from_db()
@@ -43,7 +44,7 @@ class ActivationEmailFailureRecordTestCase(TestCase):
         send_email_task.push_request(retries=send_email_task.max_retries)
         try:
             with (
-                mock.patch('shared.tasks.EmailMessage', side_effect=RuntimeError('cota esgotada')),
+                mock.patch('shared.tasks.EmailMultiAlternatives', side_effect=RuntimeError('cota esgotada')),
                 self.assertRaises(RuntimeError),
             ):
                 send_email_task.run('assunto', 'corpo', [self.user.email], user_id=self.user.pk)
@@ -57,7 +58,7 @@ class ActivationEmailFailureRecordTestCase(TestCase):
         send_email_task.push_request(retries=0)
         try:
             with (
-                mock.patch('shared.tasks.EmailMessage', side_effect=OSError('google lento')),
+                mock.patch('shared.tasks.EmailMultiAlternatives', side_effect=OSError('google lento')),
                 self.assertRaises(OSError),
             ):
                 send_email_task.run('assunto', 'corpo', [self.user.email], user_id=self.user.pk)
@@ -73,7 +74,7 @@ class ActivationEmailFailureRecordTestCase(TestCase):
         send_email_task.push_request(retries=send_email_task.max_retries)
         try:
             with (
-                mock.patch('shared.tasks.EmailMessage', side_effect=RuntimeError('x')),
+                mock.patch('shared.tasks.EmailMultiAlternatives', side_effect=RuntimeError('x')),
                 self.assertRaises(RuntimeError),
             ):
                 send_email_task.run('assunto', 'corpo', ['alguem@exemplo.com'])
@@ -84,7 +85,7 @@ class ActivationEmailFailureRecordTestCase(TestCase):
 
 
 class EmailSendTestToDesligadoTestCase(TestCase):
-    """Sem EMAIL_SEND_TEST_TO, nada muda: destinatário, assunto e log
+    """Sem SEND_TEST_EMAIL_TO, nada muda: destinatário, assunto e log
     seguem exatamente como antes da flag existir.
 
     A inércia é a segurança do default: nenhum projeto gerado muda de
@@ -103,9 +104,9 @@ class EmailSendTestToDesligadoTestCase(TestCase):
         self.assertIsNone(mensagem.message().get('X-Original-To'))
 
 
-@override_settings(EMAIL_SEND_TEST_TO='homolog@exemplo.test')
+@override_settings(SEND_TEST_EMAIL_TO='homolog@exemplo.test')
 class EmailSendTestToLigadoTestCase(TestCase):
-    """Com EMAIL_SEND_TEST_TO definida, o disparo chega só à caixa de
+    """Com SEND_TEST_EMAIL_TO definida, o disparo chega só à caixa de
     teste — pelo backend configurado, que continua enviando de verdade:
     é o caminho real (retries, quota, flags de falha) que se homologa.
 
@@ -178,8 +179,88 @@ class EmailSendTestToInvalidaTestCase(TestCase):
         import core.settings as modulo
 
         with (
-            mock.patch.dict(os.environ, {'EMAIL_SEND_TEST_TO': valor}),
+            mock.patch.dict(os.environ, {'SEND_TEST_EMAIL_TO': valor}),
             self.assertRaises(ImproperlyConfigured),
         ):
             importlib.reload(modulo)
         importlib.reload(modulo)
+
+
+class EmailAutomaticoMultipartTestCase(TestCase):
+    """Todo disparo sai multipart/alternative: parte text/plain gerada do
+    HTML com rodapé de automação e cabeçalhos anti-auto-resposta.
+
+    O backend SMTP envia o corpo verbatim como text/plain — sem a
+    alternativa HTML, o cliente do destinatário mostra o fonte cru; sem
+    o texto gerado, clientes sem HTML perdem o conteúdo.
+    """
+
+    HTML = '<p>Olá!</p><p><a href="http://x.test/pesquisa/1/">Responder</a></p>'
+
+    def test_corpo_texto_com_rodape_e_alternativa_html(self):
+        # Expectativa literal, sem chamar html_para_texto: o oráculo do
+        # corpo não pode depender da função sob teste.
+        texto_esperado = (
+            'Olá!\n'
+            'Responder (http://x.test/pesquisa/1/)\n'
+            'Este é um e-mail enviado automaticamente. Por favor, não responda.'
+        )
+        send_email_task.run('assunto', self.HTML, ['joao@exemplo.com'])
+
+        mensagem = mail.outbox[0]
+        html_esperado = com_rodape_automatico(self.HTML)
+        self.assertEqual(mensagem.body, texto_esperado)
+        self.assertEqual(mensagem.alternatives, [(html_esperado, 'text/html')])
+
+    def test_estrutura_mime_e_multipart_alternative(self):
+        send_email_task.run('assunto', self.HTML, ['joao@exemplo.com'])
+
+        self.assertEqual(
+            mail.outbox[0].message().get_content_type(), 'multipart/alternative'
+        )
+
+    def test_cabecalhos_de_automacao_presentes(self):
+        send_email_task.run('assunto', self.HTML, ['joao@exemplo.com'])
+
+        mensagem = mail.outbox[0].message()
+        self.assertEqual(mensagem.get('Auto-Submitted'), 'auto-generated')
+        self.assertIn('AutoReply', mensagem.get('X-Auto-Response-Suppress', ''))
+
+    @override_settings(SEND_TEST_EMAIL_TO='homolog@exemplo.test')
+    def test_cabecalhos_de_automacao_coexistem_com_o_redirect(self):
+        send_email_task.run('assunto', self.HTML, ['joao@exemplo.com'])
+
+        mensagem = mail.outbox[0].message()
+        self.assertEqual(mensagem.get('X-Original-To'), 'joao@exemplo.com')
+        self.assertEqual(mensagem.get('Auto-Submitted'), 'auto-generated')
+
+
+@override_settings(SEND_TEST_EMAIL_TO='homolog@exemplo.test')
+class RedirecionarComRotuloTestCase(TestCase):
+    """``rotulo`` substitui o destinatário no assunto e no log: um
+    identificador não sensível evita que o endereço do destinatário vá
+    para texto armazenado fora do sistema (assunto da caixa de teste, log
+    do worker). O destinatário real segue só no X-Original-To — dentro
+    da mensagem que já saiu. Sem rotulo, o comportamento original
+    (destinatários no assunto) se mantém."""
+
+    def test_rotulo_substitui_o_destinatario_no_assunto(self):
+        with self.assertLogs('shared.tasks', level='WARNING') as contexto:
+            subject, to, headers = redirecionar_para_teste(
+                'assunto', ['joao@exemplo.com'], rotulo='PROTOCOLO-2026-1'
+            )
+
+        self.assertEqual(subject, '[TESTE → PROTOCOLO-2026-1] assunto')
+        self.assertEqual(to, ['homolog@exemplo.test'])
+        self.assertNotIn('joao@exemplo.com', subject)
+        self.assertNotIn('joao@exemplo.com', contexto.output[0])
+        self.assertEqual(headers, {'X-Original-To': 'joao@exemplo.com'})
+
+    def test_sem_rotulo_mantem_os_destinatarios_no_assunto(self):
+        subject, to, headers = redirecionar_para_teste(
+            'assunto', ['joao@exemplo.com']
+        )
+
+        self.assertEqual(subject, '[TESTE → joao@exemplo.com] assunto')
+        self.assertEqual(to, ['homolog@exemplo.test'])
+        self.assertEqual(headers, {'X-Original-To': 'joao@exemplo.com'})

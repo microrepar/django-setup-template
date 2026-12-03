@@ -1,0 +1,34 @@
+/* Design System de Cores — fonte única de verdade (.docs/system-prompt-design-django.md, Seção 2).
+   Carregado ANTES de qualquer outro CSS (ver <link> nas páginas standalone; também importado
+   pelo input.css para entrar no bundle compilado do Tailwind).
+   A paleta abaixo é NEUTRA (defaults do Tailwind): cada projeto gerado troca
+   os valores aqui — e só aqui — para adotar a própria identidade visual. */
+
+:root {
+  /* Cores de base */
+  --color-bg: #FFFFFF;
+  --color-bg-secondary: #f9fafb;
+  --color-heading-lg: #111827;   /* H1 a H4 */
+  --color-heading-sm: #1f2937;   /* H5 e H6 */
+  --color-body: #374151;
+  --color-border: #e5e7eb;
+
+  /* Interação */
+  --color-primary: #2563eb;
+  --color-link: #2563eb;
+  --color-hover-focus: #3b82f6;
+
+  /* Status e feedback */
+  --color-success: #16a34a;
+  --color-warning: #ca8a04;
+  --color-danger: #dc2626;
+  --color-info: #0284c7;
+
+  /* Botões */
+  --btn-primary-bg: #2563eb;
+  --btn-primary-label: #FFFFFF;
+  --btn-primary-hover: #1d4ed8;
+  --btn-secondary-bg: #FFFFFF;
+  --btn-secondary-label: #374151;
+  --btn-secondary-border: #374151;
+}

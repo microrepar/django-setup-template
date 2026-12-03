@@ -1,9 +1,10 @@
 import re
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import mail
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
@@ -21,11 +22,13 @@ SIGNUP_DATA = {
 }
 
 
+@override_settings(DEBUG=True)
 class SignupActivationFlowTestCase(TestCase):
     """O cadastro só se completa com a posse do e-mail comprovada pelo link.
 
     Sem essa checagem, qualquer pessoa cria conta com o e-mail de outra e
-    fica logada nela — o e-mail de ativação é a prova de posse.
+    fica logada nela — o e-mail de ativação é a prova de posse. O signup só
+    existe com DEBUG (desenvolvimento): em produção não há cadastro público.
     """
 
     def test_signup_nao_loga_e_envia_email_de_ativacao(self):
@@ -85,6 +88,24 @@ class SignupActivationFlowTestCase(TestCase):
         segunda = self.client.get(match.group(0))
         self.assertFalse(segunda.context['validlink'])
 
+    def test_signup_traz_a_marca(self):
+        # fora das views do admin, site_title/site_header vêm do context
+        # processor — sem ele, o título do template default do admin seria
+        # "Administração do Django"
+        response = self.client.get(reverse('signup'))
+
+        self.assertContains(response, settings.SITE_NAME)
+        self.assertNotContains(response, 'Administração do Django')
+
+    def test_signup_responde_404_fora_de_debug(self):
+        # em produção não há cadastro público: o acesso de usuário é
+        # exclusivamente pelo admin, com contas criadas por administrador
+        with override_settings(DEBUG=False):
+            response = self.client.get(reverse('signup'))
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(User.objects.count(), 0)
+
     def test_token_novo_sobrevive_ao_login_e_o_usado_morre(self):
         # o login muda o last_login; o token de ativação não pode embutir
         # esse valor (o gerador padrão o embutiria e o link morreria no
@@ -92,42 +113,18 @@ class SignupActivationFlowTestCase(TestCase):
         self.client.post(reverse('signup'), SIGNUP_DATA)
         match = re.search(r'/accounts/activate/[^/]+/[^/\s]+/', mail.outbox[0].body)
         self.client.get(match.group(0))  # ativa
-        # credenciais recém-ativadas autenticam de verdade (POST no
-        # formulário: request real, o mesmo camho do usuário)
-        response = self.client.post(
-            reverse('login'),
-            {'username': 'novo@exemplo.com', 'password': SIGNUP_DATA['password1']},
-        )
-        self.assertRedirects(response, reverse('home'))
+        # sessão real pós-ativação: a conta recém-ativada autentica
+        # (force_login: o alvo é o token, não a autenticação — e o login
+        # via client.login não trafega request, que o axes exige)
+        user = User.objects.get(email='novo@exemplo.com')
+        self.client.force_login(user)
+        self.assertIn('_auth_user_id', self.client.session)
 
         # token NOVO segue válido depois do login; o link usado, não
-        user = User.objects.get(email='novo@exemplo.com')
         token_fresco = activation_token_generator.make_token(user)
         self.assertTrue(activation_token_generator.check_token(user, token_fresco))
         response = self.client.get(match.group(0))
         self.assertFalse(response.context['validlink'])
-
-    def test_login_bloqueado_ate_o_email_ser_verificado(self):
-        # sem posse comprovada do e-mail, não há sessão: senão qualquer um
-        # cria conta com o e-mail de outra pessoa e entra nela
-        self.client.post(reverse('signup'), SIGNUP_DATA)
-        response = self.client.post(
-            reverse('login'),
-            {'username': 'novo@exemplo.com', 'password': SIGNUP_DATA['password1']},
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'não foi verificado')
-        self.assertNotIn('_auth_user_id', self.client.session)
-
-        # depois do link, o login passa
-        match = re.search(r'/accounts/activate/[^/]+/[^/\s]+/', mail.outbox[0].body)
-        self.client.get(match.group(0))
-        response = self.client.post(
-            reverse('login'),
-            {'username': 'novo@exemplo.com', 'password': SIGNUP_DATA['password1']},
-        )
-        self.assertRedirects(response, reverse('home'))
 
     def test_token_invalido_nao_confirma_o_email(self):
         user = User.objects.create_user('vitima@exemplo.com', 'senha-forte-123')

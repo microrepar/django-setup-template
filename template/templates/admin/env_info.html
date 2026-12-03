@@ -1,0 +1,35 @@
+{% extends "admin/base_site.html" %}
+
+{# Configuração não sensível do .env para superusuário (shared.views.EnvInfoView).
+   Somente leitura: o .env segue sendo a fonte da verdade. #}
+
+{% block title %}Configuração do ambiente | {{ block.super }}{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{{ site_header|default:site_title }}</a>
+  &rsaquo; Configuração do ambiente
+</div>
+{% endblock %}
+
+{% block content_title %}<h1>Configuração do ambiente</h1>{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <div class="module aligned">
+    <table>
+      <thead>
+        <tr><th>Opção</th><th>Valor</th></tr>
+      </thead>
+      <tbody>
+        {% for item in itens %}
+        <tr class="{% cycle 'row1' 'row2' %}">
+          <th scope="row">{{ item.rotulo }} <small>({{ item.nome }})</small></th>
+          <td>{{ item.valor }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

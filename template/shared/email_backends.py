@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import sys
 from email.errors import HeaderParseError
 from email.header import decode_header, make_header
@@ -16,6 +17,27 @@ logger = logging.getLogger(__name__)
 # como "há cota" (fail-open) — a checagem de verdade acontece no task,
 # com o timeout completo, imediatamente antes do POST.
 QUOTA_PROBE_TIMEOUT = 2
+
+# O token do deploy entre /s/ e /exec (ou /dev): a parte secreta da URL.
+_PADRAO_URL_APPSCRIPT = re.compile(r'(script\.google\.com/macros/s/)([^/?\s]+)')
+
+
+def mascarar_urls_appscript(texto):
+    """Anonimiza as URLs da fila do Apps Script em um texto qualquer.
+
+    A URL é credencial de fato — quem a tem dispara e-mail pela conta do
+    script — então em exceção, log ou mensagem de erro ela só aparece com
+    o início e o fim do token do deploy (o meio vira …). Aceita texto com
+    URL embutida (mensagem de erro) e devolve o texto com todas as URLs
+    mascaradas.
+    """
+    def _cortar(match):
+        token = match.group(2)
+        if len(token) <= 12:
+            return match.group(0)
+        return f'{match.group(1)}{token[:6]}…{token[-4:]}'
+
+    return _PADRAO_URL_APPSCRIPT.sub(_cortar, texto)
 
 
 def script_urls():
@@ -190,7 +212,7 @@ class AppsScriptEmailBackend(BaseEmailBackend):
             # O /exec do Apps Script responde 302 para uma URL temporária;
             # o urllib segue o redirecionamento sozinho.
             with urllib_request.urlopen(
-                request_, timeout=settings.APPS_SCRIPT_TIMEOUT
+                request_, timeout=settings.EMAIL_TIMEOUT
             ) as response:
                 body = response.read().decode("utf-8", errors="replace")
         except OSError as error:
@@ -224,16 +246,21 @@ class AppsScriptEmailBackend(BaseEmailBackend):
         recipients = sum(len(m.to) + len(m.cc) + len(m.bcc) for m in email_messages)
         exhausted = []
         for url in urls:
-            remaining = remaining_quota(url, settings.APPS_SCRIPT_TIMEOUT)
+            remaining = remaining_quota(url, settings.EMAIL_TIMEOUT)
             if remaining is None or remaining >= recipients:
                 if exhausted:
                     logger.warning(
                         "Apps Script: cota esgotada em %s; roteando para %s",
                         ", ".join(exhausted),
-                        url,
+                        mascarar_urls_appscript(url),
                     )
                 return url
-            exhausted.append(f"{url} ({remaining} restante(s))")
+            # mascarada aqui na fonte: a mensagem de erro viaja para
+            # detalhe de log e mensagem de admin — nunca pode carregar
+            # a URL inteira
+            exhausted.append(
+                f"{mascarar_urls_appscript(url)} ({remaining} restante(s))"
+            )
         reason = (
             f"cota diária do MailApp esgotada em toda a fila: {', '.join(exhausted)}"
         )

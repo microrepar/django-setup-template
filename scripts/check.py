@@ -84,12 +84,15 @@ def fast_checks(proj: Path) -> list[str]:
     # Sem tasks, o marcador fica cru: quem carimba a data é o personalize.py.
     if '__DATA_GERACAO__' not in readme:
         errors.append('README sem o marcador de data (deveria estar cru, sem tasks)')
-    # A marca é runtime: o HTML carrega a tag, não nome cravado.
-    base_html = (proj / 'templates' / 'base.html').read_text(encoding='utf-8')
-    if '{{ site_name }}' not in base_html:
-        errors.append('base.html sem a tag de marca ({{ site_name }})')
-    if 'django-setup-copier' in base_html:
-        errors.append('base.html com a marca de fábrica cravada')
+    # A marca é runtime: o e-mail de reset carrega a tag, não nome cravado
+    # (base.html/home.html saíram na virada para login oficial no admin).
+    email_reset = (
+        proj / 'templates' / 'registration' / 'password_reset_email.html'
+    ).read_text(encoding='utf-8')
+    if '{{ site_name }}' not in email_reset:
+        errors.append('password_reset_email.html sem a tag de marca ({{ site_name }})')
+    if 'django-setup-copier' in email_reset:
+        errors.append('password_reset_email.html com a marca de fábrica cravada')
     if (proj / '.env').exists() or (proj / '.git').exists():
         errors.append('.env/.git presentes mesmo com --skip-tasks')
     return errors
