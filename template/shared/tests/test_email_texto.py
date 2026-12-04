@@ -1,5 +1,5 @@
 """Unidade do shared/email_texto: conversão html→texto do corpo, rodapé
-de automação e cabeçalhos anti-auto-resposta.
+de automação, cabeçalhos anti-auto-resposta e máscara de e-mails (PII).
 
 Cada caso codifica uma regra do contrato dos e-mails automáticos: o texto
 precisa preservar links e rótulos (clientes sem HTML ainda entregam o
@@ -14,6 +14,8 @@ from shared.email_texto import (
     cabecalhos_automaticos,
     com_rodape_automatico,
     html_para_texto,
+    mascarar_email,
+    mascarar_emails,
 )
 
 
@@ -95,3 +97,22 @@ class CabecalhosAutomaticosTestCase(TestCase):
     def test_extra_com_chave_do_padrao_vence(self):
         cabecalhos = cabecalhos_automaticos({'Auto-Submitted': 'auto-replied'})
         self.assertEqual(cabecalhos['Auto-Submitted'], 'auto-replied')
+
+
+class MascararEmailsTestCase(TestCase):
+    """Destinatário é PII: texto de erro (ex.: SMTPRecipientsRefused
+    carrega quem o servidor recusou) nunca sai com o endereço inteiro."""
+
+    def test_email_no_meio_do_texto_e_mascarado(self):
+        self.assertEqual(
+            mascarar_emails("Recusado: joao@exemplo.com (550)"),
+            'Recusado: jo***@exemplo.com (550)',
+        )
+
+    def test_local_curto_sai_com_asteriscos_inteiros(self):
+        # revelar 2 de 2 caracteres seria revelar tudo
+        self.assertEqual(mascarar_email('ab@exemplo.com'), '***@exemplo.com')
+
+    def test_texto_sem_email_fica_intocado(self):
+        texto = 'cota esgotada — tente amanhã'
+        self.assertEqual(mascarar_emails(texto), texto)

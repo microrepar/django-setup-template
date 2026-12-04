@@ -17,13 +17,13 @@ app.autodiscover_tasks()
 app.conf.timezone = settings.TIME_ZONE
 
 app.conf.beat_schedule = {
-    # Resumo diário dos envios (observabilidade): às 09:00, cobrindo as
+    # Resumo diário dos envios (observabilidade): às 08:00, cobrindo as
     # últimas 24h — enviados, falhas transitórias e permanentes com os
     # erros mascarados. Sem atividade na janela, não envia (ver
     # shared/tasks.py digest_diario_envios).
     'digest-diario-envios': {
         'task': 'shared.tasks.digest_diario_envios',
-        'schedule': crontab(hour=9, minute=0),
+        'schedule': crontab(hour=8, minute=0),
         'options': {'expires': 3600},
     },
 }

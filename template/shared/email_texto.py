@@ -14,6 +14,7 @@ tratava como htmlBody (ver .docs/apps_script_email.gs) e o que todos os
 chamadores passam hoje.
 """
 
+import re
 from html.parser import HTMLParser
 
 # Blocos que abrem linha nova na conversão; fim de célula vira espaço
@@ -22,6 +23,13 @@ _BLOCOS = frozenset({
     'address', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'ol',
     'p', 'table', 'tr', 'ul', 'hr',
 })
+
+# PII: o destinatário é a informação sensível que exceções de envio
+# carregam no próprio texto — SMTPRecipientsRefused traz quem o servidor
+# recusou (ex.: {'joao@exemplo.com': (550, b'user unknown')}), e esse
+# texto vai para LogEnvio.erro e para o alerta/digest. Sem máscara, o
+# funil de observabilidade vira o vazamento.
+_EMAIL_NO_TEXTO = re.compile(r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
 
 RODAPE_AUTOMATICO_HTML = (
     '<div style="margin:16px 0 0;padding:12px;font-size:12px;'
@@ -126,3 +134,27 @@ def cabecalhos_automaticos(extra=None):
     padrões e vencem em conflito — quem dispara sabe mais que o default.
     """
     return {**CABECALHOS_AUTOMATICO, **(extra or {})}
+
+
+def mascarar_email(email):
+    """Mascara o local do endereço: ``jo***@exemplo.com``.
+
+    Local de até 2 caracteres sai inteiro em asteriscos — revelar 2 de 2
+    seria revelar tudo; a partir de 3, os 2 primeiros identificam a caixa
+    para o operador (cruzar com o que ele já sabe) sem entregar o resto.
+    """
+    local, _, dominio = email.partition('@')
+    if len(local) <= 2:
+        return f'***@{dominio}'
+    return f'{local[:2]}***@{dominio}'
+
+
+def mascarar_emails(texto):
+    """Mascara todo endereço de e-mail embutido em um texto (ex.: erro).
+
+    O LogEnvio promete que destinatários nunca entram no registro: o
+    texto da exceção de envio passa por aqui antes de gravar.
+    """
+    return _EMAIL_NO_TEXTO.sub(
+        lambda achado: mascarar_email(achado.group(0)), texto,
+    )

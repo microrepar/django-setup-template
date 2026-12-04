@@ -28,6 +28,9 @@ class LogEnvioAdmin(admin.ModelAdmin):
     def has_change_permission(self, request, obj=None):
         return False
 
+    def has_delete_permission(self, request, obj=None):
+        return False
+
     @admin.display(description='erro')
     def erro_curto(self, obj):
         return obj.erro[:80] if obj.erro else '—'

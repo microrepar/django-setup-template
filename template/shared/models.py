@@ -59,9 +59,9 @@ class LogEnvio(BaseModel):
 
     Observabilidade do e-mail: cada disparo grava o desfecho — a falha
     permanente dispara alerta imediato para SEND_SUPPORT_EMAIL_TO e o
-    digest diário (beat 09:00) resume as últimas 24h. PII: destinatários
-    NUNCA entram aqui — o erro é mascarado (mascarar_urls_appscript) e
-    truncado antes de gravar.
+    digest diário (beat 08:00) resume as últimas 24h. PII: destinatários
+    NUNCA entram aqui — o erro é mascarado (URLs do Apps Script e
+    e-mails) e truncado antes de gravar.
     """
 
     class Status(models.TextChoices):

@@ -5,12 +5,14 @@ from celery import shared_task
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
 from django.utils import timezone
+from django.utils.html import escape
 
 from shared.email_backends import mascarar_urls_appscript
 from shared.email_texto import (
     cabecalhos_automaticos,
     com_rodape_automatico,
     html_para_texto,
+    mascarar_emails,
 )
 from shared.models import LogEnvio
 
@@ -122,8 +124,9 @@ def send_email_task(subject, body, to, from_email=None, user_id=None, tipo=''):
 
 
 def _erro_mascarado(erro):
-    """Texto do erro sem URL de Apps Script (credencial) e truncado."""
-    return mascarar_urls_appscript(str(erro))[:500]
+    """Texto do erro sem e-mails (PII) nem URL de Apps Script (credencial),
+    truncado."""
+    return mascarar_urls_appscript(mascarar_emails(str(erro)))[:500]
 
 
 def _enviar_para_suporte(assunto, html):
@@ -131,19 +134,25 @@ def _enviar_para_suporte(assunto, html):
 
     O alerta e o digest não podem passar pelo send_email_task: um alerta
     que falhasse geraria outro alerta (recursão) e o digest se contaria no
-    próprio resumo. Sem destinatário configurado, WARNING — nunca silêncio.
+    próprio resumo. O bypass do chokepoint não é bypass do redirect de
+    homologação — redirecionar é só reescrita da mensagem, não contagem:
+    em homologação, o suporte lê o alerta na caixa de teste. Sem
+    destinatário configurado, WARNING — nunca silêncio.
     """
     if not settings.SEND_SUPPORT_EMAIL_TO:
         logger.warning(
             'SEND_SUPPORT_EMAIL_TO vazia: suporte não notificado (%s)', assunto
         )
         return None
+    assunto, destinatarios, extra_headers = redirecionar_para_teste(
+        assunto, settings.SEND_SUPPORT_EMAIL_TO,
+    )
     mensagem = EmailMultiAlternatives(
         assunto,
         html_para_texto(html),
         settings.DEFAULT_FROM_EMAIL,
-        settings.SEND_SUPPORT_EMAIL_TO,
-        headers=cabecalhos_automaticos(),
+        destinatarios,
+        headers=cabecalhos_automaticos(extra_headers),
     )
     mensagem.attach_alternative(html, 'text/html')
     return mensagem.send()
@@ -154,12 +163,14 @@ def _enviar_alerta_falha(log):
 
     Sem PII: o destinatário do disparo que falhou não aparece — o LogEnvio
     também não o guarda. O operador cruza o tipo com a flag
-    activation_email_failed (ou o reset do próprio usuário).
+    activation_email_failed (ou o reset do próprio usuário). O texto do
+    erro vem do servidor de e-mail, não é HTML nosso — escapado, nunca
+    interpolado cru.
     """
     html = (
         '<p>Falha PERMANENTE de envio de e-mail — retries esgotados.</p>'
-        f'<p>Tipo: {log.tipo or "(não informado)"}<br>'
-        f'Erro: {log.erro or "(sem detalhe)"}</p>'
+        f'<p>Tipo: {escape(log.tipo or "(não informado)")}<br>'
+        f'Erro: {escape(log.erro or "(sem detalhe)")}</p>'
         '<p>Detalhes no admin: shared → Logs de envio.</p>'
     )
     _enviar_para_suporte(
@@ -170,10 +181,12 @@ def _enviar_alerta_falha(log):
 
 @shared_task
 def digest_diario_envios():
-    """Resumo diário (beat 09:00 local) das tentativas de envio — 24h.
+    """Resumo diário (beat 08:00 local) das tentativas de envio — 24h.
 
     Sem atividade na janela, não envia (a caixa de suporte não leva spam
     diário); a própria execução fica registrada no log do worker.
+    ``enviado`` reflete o disparo de verdade: sem SEND_SUPPORT_EMAIL_TO,
+    False — nunca um sucesso que não aconteceu.
     """
     desde = timezone.now() - timedelta(days=1)
     eventos = LogEnvio.objects.filter(created_at__gte=desde)
@@ -187,8 +200,10 @@ def digest_diario_envios():
         eventos.filter(status=LogEnvio.Status.FALHA_PERMANENTE)
         .order_by('-created_at')[:3]
     )
+    # o texto do erro vem do servidor de e-mail, não é HTML nosso: escapado
     linhas = ''.join(
-        f'<li>{evento.tipo or "e-mail"}: {evento.erro or "(sem detalhe)"}</li>'
+        f'<li>{escape(evento.tipo or "e-mail")}: '
+        f'{escape(evento.erro or "(sem detalhe)")}</li>'
         for evento in erros
     )
     html = (
@@ -200,9 +215,11 @@ def digest_diario_envios():
         + (f'<p>Últimas falhas permanentes:</p><ul>{linhas}</ul>' if erros else '')
         + '<p>Detalhes no admin: shared → Logs de envio.</p>'
     )
-    _enviar_para_suporte(f'[Digest de envios] {settings.SITE_NAME}', html)
+    resultado = _enviar_para_suporte(
+        f'[Digest de envios] {settings.SITE_NAME}', html,
+    )
     return {
-        'enviado': True,
+        'enviado': bool(resultado),
         'total': eventos.count(),
         'sucessos': sucessos,
         'transitorias': transitorias,
