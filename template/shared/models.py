@@ -52,3 +52,29 @@ class BaseModel(TimeStampedModel, UUIDModel):
         # Subclasse de modelo abstrato não é abstrata por herança: sem isto,
         # o Django criaria uma tabela para o próprio BaseModel.
         abstract = True
+
+
+class LogEnvio(BaseModel):
+    """Tentativa de envio registrada no chokepoint (shared/tasks.py).
+
+    Observabilidade do e-mail: cada disparo grava o desfecho — a falha
+    permanente dispara alerta imediato para SEND_SUPPORT_EMAIL_TO e o
+    digest diário (beat 09:00) resume as últimas 24h. PII: destinatários
+    NUNCA entram aqui — o erro é mascarado (mascarar_urls_appscript) e
+    truncado antes de gravar.
+    """
+
+    class Status(models.TextChoices):
+        SUCESSO = 'SUCESSO', 'Sucesso'
+        FALHA_TRANSITORIA = 'FALHA_TRANSITORIA', 'Falha transitória'
+        FALHA_PERMANENTE = 'FALHA_PERMANENTE', 'Falha permanente'
+
+    # O que identifica o disparo (ex.: 'ativacao', 'reset') — sem PII.
+    tipo = models.CharField('tipo de disparo', max_length=50, blank=True)
+    status = models.CharField('status', max_length=20, choices=Status.choices)
+    erro = models.TextField('erro mascarado', blank=True)
+
+    class Meta:
+        verbose_name = 'log de envio'
+        verbose_name_plural = 'logs de envio'
+        ordering = ['-created_at']

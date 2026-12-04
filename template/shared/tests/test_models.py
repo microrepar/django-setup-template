@@ -4,7 +4,7 @@ from uuid import UUID
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import models
+from django.db import connection, models
 from django.test import TestCase
 from simple_history.models import HistoricalChanges
 
@@ -28,9 +28,18 @@ class TestBaseModel(TestCase):
     exceção deliberada: herda de AbstractUser (e-mail como USERNAME_FIELD)
     e não ganha UUID nem timestamps por cima. Padrão do projeto Imprensa.
 
-    A tabela do ObjetoDeTeste nasce sem setup: registrado em shared (app
-    sem migrations), ele é criado pelo run-syncdb que monta o banco de
-    teste — migrations do projeto seguem intactas."""
+    A tabela do ObjetoDeTeste é criada sob demanda no setUp: shared agora
+    TEM migrations (LogEnvio), então o run-syncdb não cobre mais modelos
+    de teste — e a migração real continua exercitada na suíte."""
+
+    def setUp(self):
+        # Cria a tabela do modelo de teste quando ausente. Cada TestCase
+        # roda em transação (rollback ao final), então a criação se repete
+        # por método de teste — a guarda de introspecção evita colisão.
+        nome_tabela = ObjetoDeTeste._meta.db_table
+        if nome_tabela not in connection.introspection.table_names():
+            with connection.schema_editor() as editor:
+                editor.create_model(ObjetoDeTeste)
 
     def test_base_model_e_abstrato(self):
         """Sem abstract o Django criaria uma tabela para o próprio

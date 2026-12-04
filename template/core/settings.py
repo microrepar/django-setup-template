@@ -368,6 +368,16 @@ if SEND_TEST_EMAIL_TO:
         )
     SEND_TEST_EMAIL_TO = endereco
 
+# Observabilidade dos envios: o alerta imediato de falha permanente e o
+# digest diario (shared/tasks.py) saem para estes destinatarios, separados
+# por virgula. Vazio = desligado: os registros ficam so no LogEnvio
+# (consultavel no admin).
+SEND_SUPPORT_EMAIL_TO = [
+    endereco.strip()
+    for endereco in config('SEND_SUPPORT_EMAIL_TO', default='').split(',')
+    if endereco.strip()
+]
+
 APPS_SCRIPT_URL = config('APPS_SCRIPT_URL', default='')
 APPS_SCRIPT_TOKEN = config('APPS_SCRIPT_TOKEN', default='')
 

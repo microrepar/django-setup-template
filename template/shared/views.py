@@ -17,6 +17,7 @@ ENV_INFO_VARS = {
     'DEFAULT_FROM_EMAIL': 'Remetente padrão de e-mail',
     'EMAIL_TIMEOUT': 'Timeout de e-mail',
     'SEND_TEST_EMAIL_TO': 'Redirect de teste de e-mail',
+    'SEND_SUPPORT_EMAIL_TO': 'E-mails de suporte',
     'SITE_URL': 'URL do site',
 }
 
@@ -60,6 +61,10 @@ class EnvInfoView(View):
         valor = getattr(settings, nome, None)
         if valor in (None, ''):
             return '(não definida)'
+        # listas (ex.: SEND_SUPPORT_EMAIL_TO) saem legíveis, nunca como a
+        # representação Python
+        if isinstance(valor, list):
+            return ', '.join(str(item) for item in valor) or '(não definida)'
         texto = str(valor)
         unidade = ENV_INFO_UNIDADES.get(nome)
         return f'{texto} {unidade}' if unidade else texto

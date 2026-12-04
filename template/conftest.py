@@ -9,6 +9,11 @@ os.environ['CELERY_BROKER_URL'] = ''
 # checagem de cookies Secure da máquina. Os testes injetam o valor que
 # querem no os.environ (core/tests/test_settings.py).
 os.environ['AMBIENTE'] = ''
+# Idem para a caixa de suporte da observabilidade: o .env de produção traz
+# SEND_SUPPORT_EMAIL_TO preenchida (correto lá) — sem este pin, o alerta de
+# falha e o digest disparariam para a caixa real durante a suíte. Testes do
+# modo usam override_settings.
+os.environ['SEND_SUPPORT_EMAIL_TO'] = ''
 
 
 def pytest_configure(config):
@@ -32,6 +37,11 @@ def pytest_configure(config):
     # ambiente dele) — sem este pin, o redirecionamento vaza para a
     # suíte. Testes do modo usam override_settings.
     settings.SEND_TEST_EMAIL_TO = ''
+
+    # Hermeticidade da caixa de suporte (mesmo racional dos pins acima):
+    # sem este patch, o .env da máquina vazaria o destino real para o
+    # alerta de falha e o digest durante a suíte.
+    settings.SEND_SUPPORT_EMAIL_TO = []
 
     from core.celery import app
 

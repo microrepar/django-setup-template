@@ -84,6 +84,21 @@ services:
     networks:
       - django-setup-copier_network
 
+  beat:
+    build: .
+    restart: always
+    # Agendador dos jobs periódicos (core/celery.py beat_schedule): dispara
+    # as tarefas no horário — a execução em si é do worker.
+    command: celery -A core beat --loglevel=info
+    volumes:
+      - .:/code
+    env_file: .env
+    depends_on:
+      - db
+      - redis
+    networks:
+      - django-setup-copier_network
+
   worker:
     build: .
     restart: always

@@ -66,6 +66,7 @@ class SignupView(CreateView):
             render_to_string('registration/activation_email.html', context),
             [user.email],
             user_id=user.pk,
+            tipo='ativacao',
         )
 
 

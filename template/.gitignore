@@ -195,3 +195,6 @@ copier-template/
 
 # Backups de banco (pg_dump) locais
 backups/
+
+# Estado do scheduler do Celery Beat (SQLite + WAL/SHM, na raiz via bind mount)
+celerybeat-schedule*

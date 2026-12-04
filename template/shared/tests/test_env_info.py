@@ -135,6 +135,22 @@ class EnvInfoGateTestCase(TestCase):
 
         self.assertContains(response, '(não definida)')
 
+    def test_destinos_de_suporte_aparecem_como_lista_legivel(self):
+        # SEND_SUPPORT_EMAIL_TO é uma lista no settings: a página mostra os
+        # endereços separados por vírgula — nunca a representação Python
+        self.client.force_login(self.superuser)
+
+        with override_settings(
+            SEND_SUPPORT_EMAIL_TO=['a@exemplo.gov.br', 'b@exemplo.gov.br']
+        ):
+            response = self.client.get(URL_ENV_INFO)
+
+        self.assertContains(
+            response, 'E-mails de suporte <small>(SEND_SUPPORT_EMAIL_TO)</small>'
+        )
+        self.assertContains(response, 'a@exemplo.gov.br, b@exemplo.gov.br')
+        self.assertNotContains(response, "['a@exemplo")
+
 
 class EnvInfoEntradaNoIndiceTestCase(TestCase):
     """A home do admin deve apontar a página — só para superusuário.

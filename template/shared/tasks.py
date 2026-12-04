@@ -1,14 +1,18 @@
 import logging
+from datetime import timedelta
 
 from celery import shared_task
 from django.conf import settings
 from django.core.mail import EmailMultiAlternatives
+from django.utils import timezone
 
+from shared.email_backends import mascarar_urls_appscript
 from shared.email_texto import (
     cabecalhos_automaticos,
     com_rodape_automatico,
     html_para_texto,
 )
+from shared.models import LogEnvio
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +56,7 @@ def redirecionar_para_teste(subject, to, rotulo=None):
     autoretry_for=(OSError, RuntimeError),
     retry_backoff=True,
 )
-def send_email_task(subject, body, to, from_email=None, user_id=None):
+def send_email_task(subject, body, to, from_email=None, user_id=None, tipo=''):
     """Envia e-mail pelo backend configurado, fora da requisição HTTP.
 
     Cadastro e reset enfileiram aqui: o POST não pode segurar o worker da
@@ -71,6 +75,12 @@ def send_email_task(subject, body, to, from_email=None, user_id=None):
     gerada dele, com o rodapé de automação, e o HTML como alternativa
     (ver shared.email_texto; o backend SMTP envia o corpo verbatim como
     text/plain).
+
+    Observabilidade: cada tentativa grava um LogEnvio com o desfecho
+    (``tipo`` identifica o disparo — ex.: 'ativacao', 'reset' — sem PII);
+    a falha PERMANENTE dispara alerta imediato para SEND_SUPPORT_EMAIL_TO
+    (ver _enviar_alerta_falha) e o digest diário resume as últimas 24h
+    (ver digest_diario_envios).
     """
     subject, to, extra_headers = redirecionar_para_teste(subject, to)
     html = com_rodape_automatico(body)
@@ -84,13 +94,120 @@ def send_email_task(subject, body, to, from_email=None, user_id=None):
         )
         mensagem.attach_alternative(html, 'text/html')
         sent = mensagem.send()
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError) as erro:
         if user_id is not None and _retries_exhausted():
             _set_activation_email_failed(user_id, True)
+        if _retries_exhausted():
+            log = LogEnvio.objects.create(
+                tipo=tipo,
+                status=LogEnvio.Status.FALHA_PERMANENTE,
+                erro=_erro_mascarado(erro),
+            )
+            try:
+                _enviar_alerta_falha(log)
+            except Exception:
+                # o alerta não pode mascarar a exceção original do disparo
+                logger.exception('alerta de falha de envio não disparou')
+        else:
+            LogEnvio.objects.create(
+                tipo=tipo,
+                status=LogEnvio.Status.FALHA_TRANSITORIA,
+                erro=_erro_mascarado(erro),
+            )
         raise
+    LogEnvio.objects.create(tipo=tipo, status=LogEnvio.Status.SUCESSO)
     if user_id is not None:
         _set_activation_email_failed(user_id, False)
     return sent
+
+
+def _erro_mascarado(erro):
+    """Texto do erro sem URL de Apps Script (credencial) e truncado."""
+    return mascarar_urls_appscript(str(erro))[:500]
+
+
+def _enviar_para_suporte(assunto, html):
+    """Disparo DIRETO para SEND_SUPPORT_EMAIL_TO, fora do chokepoint.
+
+    O alerta e o digest não podem passar pelo send_email_task: um alerta
+    que falhasse geraria outro alerta (recursão) e o digest se contaria no
+    próprio resumo. Sem destinatário configurado, WARNING — nunca silêncio.
+    """
+    if not settings.SEND_SUPPORT_EMAIL_TO:
+        logger.warning(
+            'SEND_SUPPORT_EMAIL_TO vazia: suporte não notificado (%s)', assunto
+        )
+        return None
+    mensagem = EmailMultiAlternatives(
+        assunto,
+        html_para_texto(html),
+        settings.DEFAULT_FROM_EMAIL,
+        settings.SEND_SUPPORT_EMAIL_TO,
+        headers=cabecalhos_automaticos(),
+    )
+    mensagem.attach_alternative(html, 'text/html')
+    return mensagem.send()
+
+
+def _enviar_alerta_falha(log):
+    """Alerta imediato de falha PERMANENTE para a caixa de suporte.
+
+    Sem PII: o destinatário do disparo que falhou não aparece — o LogEnvio
+    também não o guarda. O operador cruza o tipo com a flag
+    activation_email_failed (ou o reset do próprio usuário).
+    """
+    html = (
+        '<p>Falha PERMANENTE de envio de e-mail — retries esgotados.</p>'
+        f'<p>Tipo: {log.tipo or "(não informado)"}<br>'
+        f'Erro: {log.erro or "(sem detalhe)"}</p>'
+        '<p>Detalhes no admin: shared → Logs de envio.</p>'
+    )
+    _enviar_para_suporte(
+        f'[FALHA DE ENVIO] {log.tipo or "e-mail"} — {settings.SITE_NAME}',
+        html,
+    )
+
+
+@shared_task
+def digest_diario_envios():
+    """Resumo diário (beat 09:00 local) das tentativas de envio — 24h.
+
+    Sem atividade na janela, não envia (a caixa de suporte não leva spam
+    diário); a própria execução fica registrada no log do worker.
+    """
+    desde = timezone.now() - timedelta(days=1)
+    eventos = LogEnvio.objects.filter(created_at__gte=desde)
+    if not eventos.exists():
+        logger.info('digest diário de envios: sem atividade nas últimas 24h')
+        return {'enviado': False}
+    sucessos = eventos.filter(status=LogEnvio.Status.SUCESSO).count()
+    transitorias = eventos.filter(status=LogEnvio.Status.FALHA_TRANSITORIA).count()
+    permanentes = eventos.filter(status=LogEnvio.Status.FALHA_PERMANENTE).count()
+    erros = list(
+        eventos.filter(status=LogEnvio.Status.FALHA_PERMANENTE)
+        .order_by('-created_at')[:3]
+    )
+    linhas = ''.join(
+        f'<li>{evento.tipo or "e-mail"}: {evento.erro or "(sem detalhe)"}</li>'
+        for evento in erros
+    )
+    html = (
+        '<p>Resumo dos envios de e-mail das últimas 24h:</p>'
+        f'<ul><li>Total: {eventos.count()}</li>'
+        f'<li>Sucessos: {sucessos}</li>'
+        f'<li>Falhas transitórias: {transitorias}</li>'
+        f'<li>Falhas permanentes: {permanentes}</li></ul>'
+        + (f'<p>Últimas falhas permanentes:</p><ul>{linhas}</ul>' if erros else '')
+        + '<p>Detalhes no admin: shared → Logs de envio.</p>'
+    )
+    _enviar_para_suporte(f'[Digest de envios] {settings.SITE_NAME}', html)
+    return {
+        'enviado': True,
+        'total': eventos.count(),
+        'sucessos': sucessos,
+        'transitorias': transitorias,
+        'permanentes': permanentes,
+    }
 
 
 def _retries_exhausted():

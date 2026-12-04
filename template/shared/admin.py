@@ -1,14 +1,36 @@
 from datetime import timedelta
 
+from django.contrib import admin
 from django.core.exceptions import FieldDoesNotExist
 from django.utils import timezone
 from simple_history.models import SIMPLE_HISTORY_REVERSE_ATTR_NAME
+
+from .models import LogEnvio
 
 # Rótulo da troca de senha pela tela do admin (FormTrocaDeSenhaComMotivo,
 # accounts/admin.py). A senha é excluída do snapshot do histórico — a
 # coluna Changes não tem valores para o diff; quem exibe o histórico usa
 # esta constante para apresentar a linha mascarada no lugar.
 MOTIVO_TROCA_SENHA = 'Alterado: Senha'
+
+
+@admin.register(LogEnvio)
+class LogEnvioAdmin(admin.ModelAdmin):
+    """Observabilidade dos envios: somente leitura — log é auditoria."""
+
+    list_display = ('created_at', 'tipo', 'status', 'erro_curto')
+    list_filter = ('status', 'tipo')
+    ordering = ('-created_at',)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description='erro')
+    def erro_curto(self, obj):
+        return obj.erro[:80] if obj.erro else '—'
 
 
 class AdminComMotivoDeMudanca:

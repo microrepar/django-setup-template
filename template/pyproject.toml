@@ -35,8 +35,9 @@ css-dev = { cmd = "docker compose exec web tailwindcss -i /code/core/static/core
 test = { cmd = "docker compose run --rm test", help = "Roda o pytest no container dev (Postgres do Compose)" }
 
 [tool.ruff.lint.per-file-ignores]
-# Migracoes sao geradas pelo Django; dicts/lists de classe sao o formato dele.
-"**/migrations/*.py" = ["RUF012"]
+# Migracoes sao geradas pelo Django: dicts/lists de classe sao o formato
+# dele e a ordem de imports vem do gerador (nao editar a mao).
+"**/migrations/*.py" = ["I001", "RUF012"]
 # Meta.ordering e *CHOICES sao lists mutaveis por convencao do Django.
 "**/models.py" = ["RUF012"]
 
