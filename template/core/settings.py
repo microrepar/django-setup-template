@@ -159,7 +159,46 @@ CSRF_COOKIE_SAMESITE = 'Lax'
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = 'same-origin'
 X_FRAME_OPTIONS = 'DENY'
-SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+
+# Proxy confiável: fora dele, X-Forwarded-For é forjável pelo cliente e
+# burla o bloqueio de brute-force (o get_client_ip usa só REMOTE_ADDR).
+# TRUST_PROXY=True SOMENTE quando o Django estiver atrás do nginx;
+# TRUSTED_PROXY_DEPTH = quantos proxies confiáveis antecedem o nginx
+# (0 = direto ao nginx; 1 = proxy externo — Apache, Cloudflare etc. — na
+# frente do nginx quando a aplicação é exposta à internet).
+# TRUSTED_PROXY_NET = CIDR dos proxies imediatos: REMOTE_ADDR fora do CIDR
+# descarta o X-Forwarded-For (M3 do review de novembro — sem esta rede,
+# quem alcança o web sem passar pelo nginx renova o XFF a cada tentativa e
+# o lockout nunca trava). Default 172.16.0.0/12 cobre a rede interna de
+# QUALQUER Compose: a porta 8000 publicada é loopback-only, então acesso
+# fora do CIDR é vizinho de rede/host falando direto com o container —
+# XFF ignorado, lockout conta o IP real. Acesso direto (ip:porta, dev/
+# homolog) usa TRUST_PROXY=False: nada disto se aplica. Esvaziar/quebrar
+# o CIDR com TRUST_PROXY=True derruba o startup: configuração quebrada
+# não pode silenciar a proteção em silêncio.
+# ATRAS DO NGINX SEM TRUST_PROXY=True TODO MUNDO COMPARTILHA O IP DO
+# CONTAINER NGINX: 5 FALHAS DE QUALQUER UM BLOQUEIAM TODOS POR 1 HORA.
+TRUST_PROXY = config('TRUST_PROXY', cast=bool, default=False)
+TRUSTED_PROXY_DEPTH = config('TRUSTED_PROXY_DEPTH', cast=int, default=0)
+TRUSTED_PROXY_NET = config('TRUSTED_PROXY_NET', default='172.16.0.0/12')
+
+if TRUST_PROXY:
+    try:
+        ipaddress.ip_network(TRUSTED_PROXY_NET, strict=False)
+    except ValueError as erro:
+        raise ImproperlyConfigured(
+            f'TRUSTED_PROXY_NET invalida ({TRUSTED_PROXY_NET!r}): use um CIDR '
+            '(ex.: 172.16.0.0/12) ou deixe TRUST_PROXY=False para acesso '
+            'direto (ip:porta, sem nginx na frente).'
+        ) from erro
+
+# Honrado SÓ com proxy confiável (M3 do review de novembro): o header
+# X-Forwarded-Proto é forjável pelo cliente, e aceitá-lo sem TRUST_PROXY
+# deixa quem fala direto com o web fingir conexão segura. Com None, o
+# Django ignora o header por completo.
+SECURE_PROXY_SSL_HEADER = (
+    ('HTTP_X_FORWARDED_PROTO', 'https') if TRUST_PROXY else None
+)
 
 
 # Application definition
@@ -201,6 +240,13 @@ AUTHENTICATION_BACKENDS = [
 # então a página passa intacta pelo proxy_intercept_errors).
 AXES_FAILURE_LIMIT = 5
 AXES_COOLOFF_TIME = 1  # horas de bloqueio após exceder o limite
+# Login bem-sucedido zera o contador de falhas do IP (B4 do review de
+# novembro): o contador é por IP, e IP real é compartilhado (NAT, VPN,
+# proxy da empresa) — sem o reset, falhas de semanas distintas somam e o
+# legítimo que lembra a senha toma 1h de bloqueio na 5ª errata de meses.
+# O reset exige credenciais CORRETAS: o atacante que erra nunca zera o
+# próprio contador.
+AXES_RESET_ON_SUCCESS = True
 
 # URLs monitoradas como tentativa de login (app e admin).
 AXES_LOGIN_URLS = [
@@ -221,20 +267,6 @@ AXES_USERNAME_FORM_FIELD = 'username'
 # O IP do cliente é resolvido por uma fonte única (get_client_ip em
 # shared.utils), consumida pelo axes via AXES_CLIENT_IP_CALLABLE.
 AXES_CLIENT_IP_CALLABLE = 'shared.utils.get_client_ip'
-
-# Proxy confiável: fora dele, X-Forwarded-For é forjável pelo cliente e
-# burla o bloqueio de brute-force (o get_client_ip usa só REMOTE_ADDR).
-# TRUST_PROXY=True SOMENTE quando o Django estiver atrás do nginx;
-# TRUSTED_PROXY_DEPTH = quantos proxies confiáveis antecedem o nginx
-# (0 = direto ao nginx; 1 = proxy externo — Apache, Cloudflare etc. — na
-# frente do nginx quando a aplicação é exposta à internet);
-# TRUSTED_PROXY_NET (opcional) = CIDR dos proxies imediatos (ex.: a rede
-# interna do Compose): REMOTE_ADDR fora do CIDR descarta o X-Forwarded-For.
-# ATRAS DO NGINX SEM TRUST_PROXY=True TODO MUNDO COMPARTILHA O IP DO
-# CONTAINER NGINX: 5 FALHAS DE QUALQUER UM BLOQUEIAM TODOS POR 1 HORA.
-TRUST_PROXY = config('TRUST_PROXY', cast=bool, default=False)
-TRUSTED_PROXY_DEPTH = config('TRUSTED_PROXY_DEPTH', cast=int, default=0)
-TRUSTED_PROXY_NET = config('TRUSTED_PROXY_NET', default='')
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',

@@ -1,7 +1,7 @@
 from axes.models import AccessAttempt
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 User = get_user_model()
@@ -161,6 +161,23 @@ class BruteForceLockoutTestCase(TestCase):
         attempt = AccessAttempt.objects.get()
         self.assertEqual(attempt.username, 'usuario@exemplo.com')
 
+    def test_login_com_sucesso_zera_o_contador_de_falhas(self):
+        # AXES_RESET_ON_SUCCESS (B4 do review de novembro): o contador é
+        # por IP, e IP é compartilhado no mundo real (NAT, VPN, proxy da
+        # empresa) — sem o reset, as falhas de hoje somam com as de semanas
+        # atrás e o legítimo que lembra a senha toma 1h de bloqueio na 5ª
+        # errata de meses. O reset só acontece com CREDENCIAIS CORRETAS:
+        # o atacante que erra nunca zera o próprio contador.
+        self.post_login()  # 1 falha hoje
+        self.post_login()
+        self.post_login(password=PASSWORD)  # sucesso: contador volta a zero
+
+        self.post_login()  # falha pós-sucesso: conta de novo a partir de 1
+        self.assertEqual(AccessAttempt.objects.get().failures_since_start, 1)
+        # e o limite inteiro continua disponível, não 4 restantes de um
+        # contador que nunca esvaziou
+        self.assertLess(1, settings.AXES_FAILURE_LIMIT)
+
     def test_quinta_falha_bloqueia_proxima_tentativa(self):
         # antes do limite, as falhas exibem o erro normal do formulário...
         for _ in range(settings.AXES_FAILURE_LIMIT - 1):
@@ -187,3 +204,48 @@ class BruteForceLockoutTestCase(TestCase):
         response = self.post_login(password=PASSWORD)
 
         self.assertEqual(response.status_code, 429)
+
+    @override_settings(TRUST_PROXY=True, TRUSTED_PROXY_NET='172.16.0.0/12')
+    def test_xff_renovado_fora_da_rede_de_proxies_nao_desvia_o_bloqueio(self):
+        # M3 do code review de novembro, na topologia de produção (atrás do
+        # nginx, TRUST_PROXY=True): quem alcança o web DIRETO — REMOTE_ADDR
+        # fora do CIDR dos proxies (o test client é 127.0.0.1) — renova o
+        # XFF a cada tentativa e o bloqueio cai mesmo assim: a rede de
+        # proxies descarta o header forjado e cada tentativa conta como o
+        # mesmo REMOTE_ADDR
+        for i in range(settings.AXES_FAILURE_LIMIT):
+            self.post_login(HTTP_X_FORWARDED_FOR=f'10.0.0.{i}')
+
+        response = self.post_login(password=PASSWORD)
+
+        self.assertEqual(response.status_code, 429)
+
+    def test_bloqueio_e_apenas_por_ip_nunca_por_email(self):
+        # B5 do review de novembro: a chave do lockout é SÓ o IP (default do
+        # axes, AXES_LOCKOUT_PARAMETERS=['ip_address']) — o e-mail é
+        # GRAVADO na tentativa (para o axes_reset_username encontrar) mas
+        # NÃO entra na chave. Bloquear por username daria a qualquer um um
+        # botão de travar a conta alheia conhecendo o e-mail da vítima
+        # (negação de serviço trivial) — por isso a semântica é IP-only e
+        # este teste piná: se uma major do axes mudar o default de
+        # AXES_LOCKOUT_PARAMETERS, a suíte acusa antes do deploy.
+        self.assertEqual(
+            getattr(settings, 'AXES_LOCKOUT_PARAMETERS', None) or ['ip_address'],
+            ['ip_address'],
+        )
+        # e o comportamento acompanha a config: 5 falhas de IPs DIFERENTES
+        # no MESMO e-mail não bloqueiam — cada IP tem contador próprio
+        for i in range(settings.AXES_FAILURE_LIMIT):
+            self.client.post(
+                reverse('admin:login'),
+                {'username': 'usuario@exemplo.com', 'password': 'senha-errada'},
+                REMOTE_ADDR=f'203.0.113.{i}',
+            )
+
+        response = self.client.post(
+            reverse('admin:login'),
+            {'username': 'usuario@exemplo.com', 'password': PASSWORD},
+            REMOTE_ADDR='203.0.113.99',  # IP novo: contador zerado
+        )
+
+        self.assertEqual(response.status_code, 302)  # loga — e-mail não é chave

@@ -11,6 +11,13 @@ venv.bak/
 .vscode/
 .idea/
 
+# Agente de IA: config local e arquivo sentinela não têm função no
+# container de produção (B3 do review de novembro) — e .agents/ entra por
+# paridade com o .gitignore (skills de agente)
+.claude/
+.ai-jail
+.agents/
+
 # Git
 .git/
 .gitignore
@@ -48,6 +55,12 @@ staticfiles/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Estado do Celery Beat (SQLite local do scheduler — bind mount de dev)
+celerybeat-schedule*
+
+# Repo-fonte do template Copier (aninhado aqui; sem função no container)
+copier-template/
 
 # Node
 node_modules/

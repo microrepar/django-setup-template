@@ -16,6 +16,78 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase
 
 
+class TrustProxyExigeRedeDeProxiesTestCase(SimpleTestCase):
+    """M3 do code review de novembro: com TRUST_PROXY=True o X-Forwarded-For
+    é consultado, e a rede dos proxies imediatos não pode ficar opcional —
+    sem ela, quem alcança o web SEM passar pelo nginx renova o header a
+    cada tentativa e o lockout do axes nunca trava. Acesso DIRETO (ip:porta,
+    sem proxy) usa TRUST_PROXY=False: o check é inerte, nada a configurar.
+
+    A segunda metade do M3: sem proxy confiável, o header
+    X-Forwarded-Proto: https forjado não pode convencer o Django de que a
+    conexão é segura — SECURE_PROXY_SSL_HEADER só existe com TRUST_PROXY.
+    """
+
+    def _recarregar_com(self, env):
+        import core.settings as modulo
+
+        with mock.patch.dict(os.environ, env):
+            importlib.reload(modulo)
+            snapshot = {
+                'TRUSTED_PROXY_NET': modulo.TRUSTED_PROXY_NET,
+                'SECURE_PROXY_SSL_HEADER': modulo.SECURE_PROXY_SSL_HEADER,
+            }
+        importlib.reload(modulo)
+        return snapshot
+
+    def _recarregar_e_derrubar(self, env):
+        import core.settings as modulo
+
+        with (
+            mock.patch.dict(os.environ, env),
+            self.assertRaises(ImproperlyConfigured),
+        ):
+            importlib.reload(modulo)
+        importlib.reload(modulo)
+
+    def test_trust_proxy_true_sem_net_adopta_o_default_docker(self):
+        # ausente/sem preencher: o default cobre qualquer rede do Compose —
+        # o operador de uma topologia Docker não configura nada
+        import core.settings as modulo
+
+        with mock.patch.dict(os.environ, {'TRUST_PROXY': 'True'}):
+            os.environ.pop('TRUSTED_PROXY_NET', None)  # simula ausência
+            importlib.reload(modulo)
+            net = modulo.TRUSTED_PROXY_NET
+        importlib.reload(modulo)
+
+        self.assertEqual(net, '172.16.0.0/12')
+
+    def test_trust_proxy_true_com_net_vazia_derruba_o_startup(self):
+        # esvaziar à mão é configuração quebrada, não "modo sem validação"
+        self._recarregar_e_derrubar(
+            {'TRUST_PROXY': 'True', 'TRUSTED_PROXY_NET': ''}
+        )
+
+    def test_trust_proxy_true_com_cidr_invalido_derruba_o_startup(self):
+        self._recarregar_e_derrubar(
+            {'TRUST_PROXY': 'True', 'TRUSTED_PROXY_NET': '172.16'}
+        )
+
+    def test_sem_trust_proxy_o_header_de_proto_nao_e_honrado(self):
+        snapshot = self._recarregar_com({'TRUST_PROXY': 'False'})
+
+        self.assertIsNone(snapshot['SECURE_PROXY_SSL_HEADER'])
+
+    def test_com_trust_proxy_o_header_de_proto_e_honrado(self):
+        snapshot = self._recarregar_com({'TRUST_PROXY': 'True'})
+
+        self.assertEqual(
+            snapshot['SECURE_PROXY_SSL_HEADER'],
+            ('HTTP_X_FORWARDED_PROTO', 'https'),
+        )
+
+
 class AmbienteProdExigeCookiesSecureTestCase(SimpleTestCase):
     def _recarregar_com(self, env):
         """Reexecuta core.settings com variáveis injetadas e devolve o
