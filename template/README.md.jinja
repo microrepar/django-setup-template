@@ -36,9 +36,11 @@ Os e-mails de cadastro/reset são consumidos pelo worker — acompanhe por:
 
     docker compose logs -f worker
 
-Para rodar um runserver nu, sem container: a fila é obrigatória (o startup
-recusa `CELERY_BROKER_URL` vazia) — aponte-a para um Redis alcançável
-(ex.: `redis://localhost:6379/0`) e rode um worker junto
+Para rodar um runserver nu, sem container: o banco e a fila são
+obrigatórios — exporte a `DATABASE_URL` apontando para o localhost (a do
+`.env` usa o host `db`, que só resolve dentro do Docker; a porta `5432` é
+publicada apenas em `127.0.0.1`) e a `CELERY_BROKER_URL` para um Redis
+alcançável (ex.: `redis://localhost:6379/0`), e rode um worker junto
 (`celery -A core worker --loglevel=info`): os disparos saem pela fila e o
 backend de console imprime no terminal do worker.
 

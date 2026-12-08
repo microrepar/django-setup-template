@@ -12,6 +12,7 @@ import importlib
 import os
 from unittest import mock
 
+from decouple import config as config_real
 from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase
 
@@ -234,3 +235,74 @@ class FilaDeTarefasObrigatoriaTestCase(SimpleTestCase):
 
         self.assertIs(snapshot['CELERY_TASK_ALWAYS_EAGER'], False)
         self.assertIs(snapshot['CELERY_TASK_EAGER_PROPAGATES'], False)
+
+
+class BancoObrigatorioSemFallbackSilenciosoTestCase(SimpleTestCase):
+    """A DATABASE_URL é obrigatória (decisão 08/12/2026): definida em
+    qualquer fonte (ambiente OU .env), é a única do banco; ausente em
+    ambas, a subida morre — fail-fast no padrão de SECRET_KEY/
+    CELERY_BROKER_URL. O fallback SQLite deixou de existir por completo:
+    produção num arquivo local sem ninguém perceber é o desfecho errado.
+
+    O comportamento antigo: o dj-database-url lia só o AMBIENTE, e o
+    decouple lia o .env. Com a DATABASE_URL definida no .env mas ausente
+    do ambiente (todo comando executado no host), o projeto caía no
+    SQLite sem avisar — a suíte de testes inclusive rodava sobre um
+    banco que não é o do projeto.
+    """
+
+    def _recarregar_com_database_url(self, valor):
+        """Recarrega o settings com a DATABASE_URL simulando o papel do
+        .env (o decouple lê o arquivo quando a variável não está no
+        ambiente) e devolve a configuração de banco materializada."""
+        import core.settings as modulo
+
+        def config_com_database_url(chave, *args, **kwargs):
+            if chave == 'DATABASE_URL':
+                return valor
+            return config_real(chave, *args, **kwargs)
+
+        with (
+            mock.patch.dict(os.environ),
+            mock.patch('decouple.config', side_effect=config_com_database_url),
+        ):
+            # ausência do ambiente: só resta a fonte do .env (simulada)
+            os.environ.pop('DATABASE_URL', None)
+            importlib.reload(modulo)
+            banco = dict(modulo.DATABASES['default'])
+        importlib.reload(modulo)
+        return banco
+
+    def test_database_url_definida_e_a_unica_fonte_sem_export(self):
+        # o cenário real de todo comando no host: variável definida no
+        # .env, ausente do ambiente. Definida, o fallback deixa de
+        # existir — o banco é o da URL, em qualquer contexto
+        banco = self._recarregar_com_database_url(
+            'postgres://postgres:senha@db:5432/postgres'
+        )
+
+        self.assertEqual(banco['ENGINE'], 'django.db.backends.postgresql')
+        self.assertEqual(banco['HOST'], 'db')
+        self.assertEqual(banco['NAME'], 'postgres')
+
+    def test_database_url_ausente_derruba_o_startup(self):
+        # ausente do ambiente E do .env: configuração quebrada, não
+        # "modo SQLite" — o banco é obrigatório, no mesmo padrão da
+        # SECRET_KEY e da fila de tarefas
+        with (
+            mock.patch.dict(os.environ),
+            self.assertRaises(ImproperlyConfigured),
+        ):
+            os.environ.pop('DATABASE_URL', None)
+            import core.settings as modulo
+
+            mock_decouple = mock.patch(
+                'decouple.config',
+                side_effect=lambda chave, *a, **kw: (
+                    '' if chave == 'DATABASE_URL'
+                    else config_real(chave, *a, **kw)
+                ),
+            )
+            with mock_decouple:
+                importlib.reload(modulo)
+        importlib.reload(modulo)

@@ -80,10 +80,7 @@ class ActivationView(TemplateView):
         user = self.get_user(kwargs['uidb64'])
         valid = user is not None and activation_token_generator.check_token(user, kwargs['token'])
         if valid and not user.email_verified:
-            user.email_verified = True
-            # incrementa o nonce: entra no hash do token e mata o link usado
-            user.activation_nonce += 1
-            user.save(update_fields=['email_verified', 'activation_nonce'])
+            user.ativar_email()
         context['validlink'] = valid
         return context
 

@@ -138,6 +138,9 @@ class UserChangeForm(DjangoUserChangeForm):
 
 
 class SignupForm(UserCreationForm):
+    """Cadastro público (só existe com DEBUG): a conta depende do e-mail
+    de ativação — sem cota na fila de envio, a conta nem nasce."""
+
     email = forms.EmailField(label='E-mail')
 
     class Meta:
@@ -158,14 +161,10 @@ class SignupForm(UserCreationForm):
         # submit inválido gastaria uma consulta ao Google.
         if self.errors:
             return cleaned_data
-        # Exceção do superuser: no admin, a conta nasce com a senha definida
-        # no formulário e NENHUM e-mail de ativação é enviado — o gate
-        # protege o cadastro público, que depende do link. request chega via
-        # UserAdmin.get_form; sem request (cadastro público), a checagem
-        # prevalece.
-        request = getattr(self, 'request', None)
-        if request is not None and request.user.is_superuser:
-            return cleaned_data
+        self.checar_cota()
+        return cleaned_data
+
+    def checar_cota(self):
         # Gate síncrono: sem cota na fila de envio, a conta nem nasce —
         # cadastro sem e-mail de ativação é conta morta.
         if not quota_chain_available():
@@ -174,4 +173,20 @@ class SignupForm(UserCreationForm):
                 'Tente novamente amanhã.',
                 code='quota_exhausted',
             )
-        return cleaned_data
+
+
+class AdminUserCreationForm(SignupForm):
+    """Criação de usuário pelo admin (add_form do UserAdmin) — um papel
+    que o formulário do cadastro público não acumula mais.
+
+    O admin não dispara e-mail de ativação: a conta nasce com a senha
+    definida no formulário. A isenção de cota é do superuser (decisão
+    0.8.0, fixada em test_admin_user_creation.py); criadores não
+    superuser seguem no gate. request chega via UserAdmin.get_form.
+    """
+
+    def checar_cota(self):
+        request = getattr(self, 'request', None)
+        if request is not None and request.user.is_superuser:
+            return
+        super().checar_cota()

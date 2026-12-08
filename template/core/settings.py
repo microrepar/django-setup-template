@@ -308,13 +308,26 @@ WSGI_APPLICATION = 'core.wsgi.application'
 
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
-# Configurada via DATABASE_URL (dj-database-url); sem a variavel, SQLite local.
+# A DATABASE_URL é obrigatória (decisão 08/12/2026): lida pelo decouple
+# (ambiente E .env), definida em qualquer fonte é a ÚNICA do banco —
+# ausente em ambas, a subida morre, no padrão de SECRET_KEY/
+# CELERY_BROKER_URL. O fallback SQLite deixou de existir por completo:
+# produção rodando num arquivo local sem ninguém perceber (migrate passa,
+# health verde) é o desfecho que a validação existe para impedir.
 
-DATABASES = {
-    'default': dj_database_url.config(
-        default=f'sqlite:///{BASE_DIR / "db.sqlite3"}',
-        conn_max_age=600,
+DATABASE_URL = config('DATABASE_URL', default='').strip()
+if not DATABASE_URL:
+    raise ImproperlyConfigured(
+        "DATABASE_URL ausente. O banco é obrigatório: sem ele não existe "
+        "projeto — e um fallback silencioso para SQLite já fez produção "
+        "rodar num arquivo local sem ninguém perceber. Preencha no .env — "
+        "o passo de configuração do ambiente já compõe o valor "
+        "(postgres://postgres:SENHA@db:5432/postgres) — e, executando no "
+        "host, exporte a variável apontando para localhost (a porta 5432 "
+        "é publicada apenas em 127.0.0.1)."
     )
+DATABASES = {
+    'default': dj_database_url.parse(DATABASE_URL, conn_max_age=600)
 }
 
 

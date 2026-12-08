@@ -12,7 +12,8 @@ Template [Copier](https://copier.readthedocs.io) de projeto Django pronto pra pr
   autenticação, `/media/` bloqueado a acesso direto), worker com limites de
   recurso, imagens pinadas por digest
 - **HTMX + Tailwind v4** (CLI dentro do container)
-- **Settings fail-fast** — `SECRET_KEY` sem fallback, `DEBUG` só em rede
+- **Settings fail-fast** — `SECRET_KEY` sem fallback, `DATABASE_URL`
+  obrigatória (sem fallback SQLite silencioso), `DEBUG` só em rede
   privada/VPN, HTTPS e cookies `Secure` obrigatórios em produção
 
 ## Gerando um projeto

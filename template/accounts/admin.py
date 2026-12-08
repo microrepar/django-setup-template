@@ -14,7 +14,7 @@ from shared.admin import MOTIVO_TROCA_SENHA, AdminComMotivoDeMudanca
 from shared.email_backends import quota_chain_available
 from shared.tasks import send_email_task
 
-from .forms import SignupForm, UserChangeForm
+from .forms import AdminUserCreationForm, UserChangeForm
 from .models import User
 
 
@@ -117,7 +117,7 @@ class UserAdmin(AdminComMotivoDeMudanca, SimpleHistoryAdmin, BaseUserAdmin):
     list_filter = ('email_verified', 'activation_email_failed', 'is_staff')
     search_fields = ('email', 'first_name', 'last_name')
     form = UserChangeForm
-    add_form = SignupForm
+    add_form = AdminUserCreationForm
     fieldsets = (
         (None, {'fields': ('email', 'password')}),
         ('Informações pessoais', {'fields': ('first_name', 'last_name')}),
@@ -149,10 +149,10 @@ class UserAdmin(AdminComMotivoDeMudanca, SimpleHistoryAdmin, BaseUserAdmin):
 
     def get_form(self, request, obj=None, change=False, **kwargs):
         form = super().get_form(request, obj, change=change, **kwargs)
-        # O SignupForm (add_form) consulta request.user.is_superuser para
-        # dispensar o gate de cota do cadastro público quando quem cria é
-        # superuser. modelform_factory gera uma classe NOVA a cada chamada:
-        # o atributo não vaza entre requests.
+        # O AdminUserCreationForm (add_form) consulta request.user.is_superuser
+        # para dispensar o gate de cota quando quem cria é superuser.
+        # modelform_factory gera uma classe NOVA a cada chamada: o atributo
+        # não vaza entre requests.
         form.request = request
         return form
 

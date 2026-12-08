@@ -135,3 +135,22 @@ class SignupActivationFlowTestCase(TestCase):
         self.assertFalse(response.context['validlink'])
         user.refresh_from_db()
         self.assertFalse(user.email_verified)
+
+    def test_verificacoes_concorrentes_nao_perdem_o_incremento_do_nonce(self):
+        # dois cliques no mesmo link que leem o mesmo estado antes de
+        # qualquer save não podem perder a atualização (lost update):
+        # cada verificação grava +1 sobre a coluna no banco, não um valor
+        # calculado sobre uma leitura que pode estar velha. O desfecho da
+        # corrida é inofensivo (verificar duas vezes é idempotente), mas
+        # com o incremento perdido um token NOVO nasceria com nonce velho.
+        user = User.objects.create_user('corrida@exemplo.com', 'senha-forte-123')
+
+        # duas "requisições" que leram o nonce=0 antes de qualquer save
+        requisicao_a = User.objects.get(pk=user.pk)
+        requisicao_b = User.objects.get(pk=user.pk)
+
+        requisicao_a.ativar_email()
+        requisicao_b.ativar_email()
+
+        user.refresh_from_db()
+        self.assertEqual(user.activation_nonce, 2)

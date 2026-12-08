@@ -46,6 +46,7 @@ services:
   # Testes: imagem com dependencias de dev; roda sob demanda com
   # `docker compose run --rm test` (ou `uv run task test`).
   test:
+    platform: linux/x86_64
     build:
       context: .
       target: dev
@@ -85,6 +86,7 @@ services:
       - django-setup-copier_network
 
   beat:
+    platform: linux/x86_64
     build: .
     restart: always
     # Agendador dos jobs periódicos (core/celery.py beat_schedule): dispara
@@ -100,6 +102,7 @@ services:
       - django-setup-copier_network
 
   worker:
+    platform: linux/x86_64
     build: .
     restart: always
     command: celery -A core worker --loglevel=info

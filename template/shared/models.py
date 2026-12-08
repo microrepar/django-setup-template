@@ -30,12 +30,6 @@ class UUIDModel(models.Model):
     class Meta:
         abstract = True
 
-    def update(self, commit=True, **kwargs):
-        for key, value in kwargs.items():
-            setattr(self, key, value)
-        if commit:
-            self.save()
-
 
 class ActiveModel(models.Model):
     """Modelo abstrato com flag de ativação."""
@@ -53,6 +47,15 @@ class BaseModel(TimeStampedModel, UUIDModel):
         # Subclasse de modelo abstrato não é abstrata por herança: sem isto,
         # o Django criaria uma tabela para o próprio BaseModel.
         abstract = True
+
+    def update(self, commit=True, **kwargs):
+        """Altera campos e persiste em uma chamada — parte do contrato que
+        todo modelo do projeto recebe pronto (pk UUID, timestamps, update()),
+        imposto pelo teste shared/tests/test_models.py."""
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+        if commit:
+            self.save()
 
 
 class LogEnvio(BaseModel):
