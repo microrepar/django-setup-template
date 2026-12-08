@@ -6,7 +6,8 @@ Template [Copier](https://copier.readthedocs.io) de projeto Django pronto pra pr
   de ativação de uso único (nonce no hash do token), login bloqueado até a
   verificação do e-mail, reset de senha com gate de capacidade da fila de envio
 - **Celery + Redis** — e-mails fora da requisição HTTP, retries com backoff e
-  modo eager sem broker (dev simples, sem fila)
+  fila obrigatória (sem broker o startup falha; a suíte de testes segue eager
+  para determinismo)
 - **Docker Compose** — Postgres, nginx (rate limit nos endpoints de
   autenticação, `/media/` bloqueado a acesso direto), worker com limites de
   recurso, imagens pinadas por digest

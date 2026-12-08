@@ -36,9 +36,11 @@ Os e-mails de cadastro/reset são consumidos pelo worker — acompanhe por:
 
     docker compose logs -f worker
 
-Para rodar um runserver nu, sem container: esvazie `CELERY_BROKER_URL` no
-`.env` — as tarefas executam eager (na hora, dentro da própria requisição) e
-o backend de console imprime no terminal.
+Para rodar um runserver nu, sem container: a fila é obrigatória (o startup
+recusa `CELERY_BROKER_URL` vazia) — aponte-a para um Redis alcançável
+(ex.: `redis://localhost:6379/0`) e rode um worker junto
+(`celery -A core worker --loglevel=info`): os disparos saem pela fila e o
+backend de console imprime no terminal do worker.
 
 Testes (pytest no container, Postgres do Compose):
 

@@ -2,7 +2,9 @@ from datetime import timedelta
 
 from django.contrib import admin
 from django.core.exceptions import FieldDoesNotExist
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 from simple_history.models import SIMPLE_HISTORY_REVERSE_ATTR_NAME
 
 from .models import LogEnvio
@@ -16,10 +18,16 @@ MOTIVO_TROCA_SENHA = 'Alterado: Senha'
 
 @admin.register(LogEnvio)
 class LogEnvioAdmin(admin.ModelAdmin):
-    """Observabilidade dos envios: somente leitura — log é auditoria."""
+    """Observabilidade dos envios: somente leitura — log é auditoria.
 
-    list_display = ('created_at', 'tipo', 'status', 'erro_curto')
+    A linha responde "qual envio foi esse?": o destinatário aparece como
+    link para a ficha da conta (falha e sucesso), e a busca aceita o
+    e-mail — "enviei para o João?" é respondida aqui, sem cruzar telas.
+    """
+
+    list_display = ('created_at', 'tipo', 'destinatario_curto', 'status', 'erro_curto')
     list_filter = ('status', 'tipo')
+    search_fields = ('destinatario__email',)
     ordering = ('-created_at',)
 
     def has_add_permission(self, request):
@@ -30,6 +38,13 @@ class LogEnvioAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return False
+
+    @admin.display(description='destinatário')
+    def destinatario_curto(self, obj):
+        if not obj.destinatario_id:
+            return '—'
+        url = reverse('admin:accounts_user_change', args=[obj.destinatario_id])
+        return format_html('<a href="{}">{}</a>', url, obj.destinatario.email)
 
     @admin.display(description='erro')
     def erro_curto(self, obj):

@@ -3,7 +3,12 @@ import os
 # Tenta vencer a leitura do .env rodando antes do Django carregar os
 # settings. O pytest-django, porém, pode configurar o Django ANTES de
 # importar este conftest — por isso o patch do pytest_configure abaixo.
-os.environ['CELERY_BROKER_URL'] = ''
+# Fila FICTÍCIA (nada conecta: a suíte roda eager via pytest_configure): o
+# settings derruba o startup com broker vazio (fila obrigatória), e os
+# reloads de settings dos testes (core/tests/test_settings.py) herdariam
+# essa checagem — sem um valor aqui, toda recarga morreria. Hermeticidade
+# de brinde: o .env da máquina não vaza para as recargas.
+os.environ['CELERY_BROKER_URL'] = 'redis://localhost:6379/0'
 # Idem para o ambiente lógico: o .env de produção traz AMBIENTE=PROD
 # (correto lá) — sem este pin, o reload de settings nos testes herdaria a
 # checagem de cookies Secure da máquina. Os testes injetam o valor que

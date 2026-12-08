@@ -58,7 +58,7 @@ def redirecionar_para_teste(subject, to, rotulo=None):
     autoretry_for=(OSError, RuntimeError),
     retry_backoff=True,
 )
-def send_email_task(subject, body, to, from_email=None, user_id=None, tipo=''):
+def send_email_task(subject, body, to, from_email=None, user_id=None, tipo='', destinatario_id=None):
     """Envia e-mail pelo backend configurado, fora da requisição HTTP.
 
     Cadastro e reset enfileiram aqui: o POST não pode segurar o worker da
@@ -68,6 +68,11 @@ def send_email_task(subject, body, to, from_email=None, user_id=None, tipo=''):
     e este task, outra requisição pode consumir a última cota da fila, o
     usuário vê "enviamos" e o link nunca chega. Sem o registro, a conta
     órfã só existiria no log do worker.
+
+    ``destinatario_id`` liga a linha do LogEnvio à CONTA que recebe o
+    disparo (decisão 08/12/2026): sem ele, o log não respondia "qual
+    envio foi esse?". Quem não passa (ativação) herda ``user_id`` — lá
+    destinatário e flag de falha são o mesmo usuário.
 
     Com SEND_TEST_EMAIL_TO definida, o disparo sai redirecionado para a
     caixa de teste (ver redirecionar_para_teste).
@@ -79,11 +84,14 @@ def send_email_task(subject, body, to, from_email=None, user_id=None, tipo=''):
     text/plain).
 
     Observabilidade: cada tentativa grava um LogEnvio com o desfecho
-    (``tipo`` identifica o disparo — ex.: 'ativacao', 'reset' — sem PII);
-    a falha PERMANENTE dispara alerta imediato para SEND_SUPPORT_EMAIL_TO
-    (ver _enviar_alerta_falha) e o digest diário resume as últimas 24h
-    (ver digest_diario_envios).
+    (``tipo`` identifica o disparo — ex.: 'ativacao', 'reset' — sem PII;
+    o vínculo com a conta mora no ``destinatario``); a falha PERMANENTE
+    dispara alerta imediato para SEND_SUPPORT_EMAIL_TO (ver
+    _enviar_alerta_falha) e o digest diário resume as últimas 24h (ver
+    digest_diario_envios).
     """
+    if destinatario_id is None:
+        destinatario_id = user_id
     subject, to, extra_headers = redirecionar_para_teste(subject, to)
     html = com_rodape_automatico(body)
     try:
@@ -104,6 +112,7 @@ def send_email_task(subject, body, to, from_email=None, user_id=None, tipo=''):
                 tipo=tipo,
                 status=LogEnvio.Status.FALHA_PERMANENTE,
                 erro=_erro_mascarado(erro),
+                destinatario_id=destinatario_id,
             )
             try:
                 _enviar_alerta_falha(log)
@@ -115,9 +124,14 @@ def send_email_task(subject, body, to, from_email=None, user_id=None, tipo=''):
                 tipo=tipo,
                 status=LogEnvio.Status.FALHA_TRANSITORIA,
                 erro=_erro_mascarado(erro),
+                destinatario_id=destinatario_id,
             )
         raise
-    LogEnvio.objects.create(tipo=tipo, status=LogEnvio.Status.SUCESSO)
+    LogEnvio.objects.create(
+        tipo=tipo,
+        status=LogEnvio.Status.SUCESSO,
+        destinatario_id=destinatario_id,
+    )
     if user_id is not None:
         _set_activation_email_failed(user_id, False)
     return sent

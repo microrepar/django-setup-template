@@ -40,6 +40,8 @@ test = { cmd = "docker compose run --rm test", help = "Roda o pytest no containe
 "**/migrations/*.py" = ["I001", "RUF012"]
 # Meta.ordering e *CHOICES sao lists mutaveis por convencao do Django.
 "**/models.py" = ["RUF012"]
+# Idem ModelAdmin.actions: list mutavel de classe por convencao do Django.
+"**/admin.py" = ["RUF012"]
 
 [tool.ruff]
 # Template Copier aninhado: repo próprio, código de outro domínio.

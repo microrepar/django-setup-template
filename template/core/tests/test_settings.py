@@ -179,3 +179,58 @@ class AmbienteProdExigeCookiesSecureTestCase(SimpleTestCase):
         # Presente e fora da lista = configuração quebrada, não "modo sem
         # checagem" em silêncio (mesmo racional de SEND_TEST_EMAIL_TO).
         self._recarregar_e_derrubar({'AMBIENTE': 'PRODUCAO'})
+
+
+class FilaDeTarefasObrigatoriaTestCase(SimpleTestCase):
+    """A estrutura de envio é assíncrona SEMPRE (decisão 08/12/2026):
+    CELERY_BROKER_URL vazia derruba o startup, no mesmo padrão de
+    SECRET_KEY/AMBIENTE.
+
+    O recuo síncrono (sem broker, disparo dentro da própria requisição)
+    fazia o comportamento divergir entre ambientes: no modo com fila a
+    falha de envio ficava no worker (com retentativas e alerta); no modo
+    imediato estourava na requisição — a mesma action com resultado
+    diferente por ambiente. Configuração ausente é erro de configuração.
+
+    A suíte de testes continua executando as tarefas na hora (conftest,
+    pytest_configure) — arranjo de teste para determinismo, não modo de
+    operação: lá o broker é fictício e nada conecta a fila de verdade.
+    """
+
+    def _recarregar_e_derrubar(self, env):
+        import core.settings as modulo
+
+        with (
+            mock.patch.dict(os.environ, env),
+            self.assertRaises(ImproperlyConfigured),
+        ):
+            importlib.reload(modulo)
+        importlib.reload(modulo)
+
+    def _recarregar_com(self, env):
+        import core.settings as modulo
+
+        with mock.patch.dict(os.environ, env):
+            importlib.reload(modulo)
+            snapshot = {
+                'CELERY_TASK_ALWAYS_EAGER': modulo.CELERY_TASK_ALWAYS_EAGER,
+                'CELERY_TASK_EAGER_PROPAGATES': modulo.CELERY_TASK_EAGER_PROPAGATES,
+            }
+        importlib.reload(modulo)
+        return snapshot
+
+    def test_broker_vazio_derruba_o_startup(self):
+        # sem fila configurada não existe "modo síncrono": é configuração
+        # quebrada — startup morre com a mensagem de como corrigir
+        self._recarregar_e_derrubar({'CELERY_BROKER_URL': ''})
+
+    def test_broker_presente_sobe_e_operacao_e_assincrona(self):
+        # com a fila no lugar, a operação é SEMPRE assíncrona: as flags
+        # eager são constantes False, não derivadas da presença do broker —
+        # este teste impede o retorno da fórmula `not CELERY_BROKER_URL`
+        snapshot = self._recarregar_com(
+            {'CELERY_BROKER_URL': 'redis://localhost:6379/0'}
+        )
+
+        self.assertIs(snapshot['CELERY_TASK_ALWAYS_EAGER'], False)
+        self.assertIs(snapshot['CELERY_TASK_EAGER_PROPAGATES'], False)

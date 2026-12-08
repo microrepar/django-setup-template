@@ -8,6 +8,7 @@ pelo teste shared/tests/test_models.py.
 
 from uuid import uuid4
 
+from django.conf import settings
 from django.db import models
 
 
@@ -59,9 +60,12 @@ class LogEnvio(BaseModel):
 
     Observabilidade do e-mail: cada disparo grava o desfecho — a falha
     permanente dispara alerta imediato para SEND_SUPPORT_EMAIL_TO e o
-    digest diário (beat 08:00) resume as últimas 24h. PII: destinatários
-    NUNCA entram aqui — o erro é mascarado (URLs do Apps Script e
-    e-mails) e truncado antes de gravar.
+    digest diário (beat 08:00) resume as últimas 24h. PII: o endereço do
+    destinatário NÃO mora aqui (segue na ficha da conta) — a linha
+    carrega o VÍNCULO com a conta (decisão 08/12/2026: sem ele, o log não
+    respondia "qual envio foi esse?", nem na falha nem no sucesso); o
+    texto de erro é mascarado (URLs do Apps Script e e-mails) e truncado
+    antes de gravar.
     """
 
     class Status(models.TextChoices):
@@ -73,6 +77,17 @@ class LogEnvio(BaseModel):
     tipo = models.CharField('tipo de disparo', max_length=50, blank=True)
     status = models.CharField('status', max_length=20, choices=Status.choices)
     erro = models.TextField('erro mascarado', blank=True)
+    # A CONTA que recebeu o disparo (ativação, reset, boas-vindas). O log
+    # é auditoria: a conta não leva o log junto se for apagada (SET_NULL
+    # — a linha sobrevive com o desfecho, mesmo sem a ficha).
+    destinatario = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name='destinatário',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='logs_envio',
+    )
 
     class Meta:
         verbose_name = 'log de envio'

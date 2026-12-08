@@ -121,7 +121,12 @@ class PasswordResetForm(DjangoPasswordResetForm):
         # uma linha única, como o formulário padrão do Django
         subject = ''.join(subject.splitlines()).strip()
         body = render_to_string(email_template_name, context)
-        send_email_task.delay(subject, body, [to_email], tipo='reset')
+        # destinatario_id liga a linha do log à conta: "o link de reset
+        # chegou?" vira pergunta respondível por conta, falha ou sucesso
+        send_email_task.delay(
+            subject, body, [to_email],
+            tipo='reset', destinatario_id=context['user'].pk,
+        )
 
 
 class UserChangeForm(DjangoUserChangeForm):

@@ -414,12 +414,27 @@ APPS_SCRIPT_URL = config('APPS_SCRIPT_URL', default='')
 APPS_SCRIPT_TOKEN = config('APPS_SCRIPT_TOKEN', default='')
 
 # Celery
-CELERY_BROKER_URL = config('CELERY_BROKER_URL', default=None)
-# Sem broker (vazio), as tarefas executam eager — na hora, dentro da própria
-# requisição, como antes da fila. Com broker, o serviço `worker` assume.
-CELERY_TASK_ALWAYS_EAGER = not CELERY_BROKER_URL
-# No modo eager, erros sobem na requisição (mesma sinaleira de antes da fila).
-CELERY_TASK_EAGER_PROPAGATES = CELERY_TASK_ALWAYS_EAGER
+# A fila de tarefas é obrigatória (decisão 08/12/2026): sem broker, o
+# disparo de e-mail executaria DENTRO da própria requisição e uma falha de
+# envio derrubaria a página — além de o comportamento divergir entre
+# ambientes (com fila, a falha fica no worker com retentativa e alerta).
+# Configuração ausente é erro de startup, no padrão de SECRET_KEY/AMBIENTE.
+CELERY_BROKER_URL = config('CELERY_BROKER_URL', default='').strip()
+if not CELERY_BROKER_URL:
+    raise ImproperlyConfigured(
+        "CELERY_BROKER_URL ausente. A fila de tarefas é obrigatória: sem "
+        "ela, os disparos (ativação, reset, boas-vindas) executariam dentro "
+        "da própria requisição e uma falha de envio derrubaria a página. "
+        "Preencha no .env — o passo de configuração do ambiente já compõe o "
+        "valor (redis://:SENHA@redis:6379/0) — e suba a stack do "
+        "docker-compose (redis, worker, beat)."
+    )
+# A operação é SEMPRE assíncrona (worker): o recuo síncrono deixou de
+# existir. A suíte de testes impõe o modo imediato via conftest
+# (pytest_configure), para determinismo — lá o broker é fictício e nada
+# conecta a fila de verdade.
+CELERY_TASK_ALWAYS_EAGER = False
+CELERY_TASK_EAGER_PROPAGATES = False
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
