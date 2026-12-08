@@ -260,3 +260,37 @@ class CotaDeEnvioTestCase(TestCase):
             response, 'A capacidade diária de envios do sistema foi esgotada.'
         )
         self.assertContains(response, 'Nenhum e-mail foi enfileirado')
+
+
+class EnvioIdentificaOOperadorTestCase(TestCase):
+    """O disparo da action é auditável: quem acionou viaja no
+    enfileiramento (operador_id) e a linha do log de envios nasce com o
+    vínculo — sem ele, o log diz o destinatário e o desfecho, mas a
+    autoria do clique fica perdida."""
+
+    def setUp(self):
+        self.superuser = User.objects.create_user(
+            'root@exemplo.com',
+            'senha-forte-123',
+            email_verified=True,
+            is_staff=True,
+            is_superuser=True,
+        )
+        self.client.force_login(self.superuser)
+
+    @mock.patch('accounts.admin.send_email_task.delay')
+    def test_o_envio_da_action_leva_o_operador(self, delay):
+        destinatario = User.objects.create_user(
+            'novo@exemplo.com', 'senha-forte-123', is_staff=True,
+        )
+
+        self.client.post(URL_CHANGELIST, {
+            'action': 'enviar_email_acesso',
+            '_selected_action': [str(destinatario.pk)],
+        })
+
+        # o operador é quem acionou a action (request.user): a linha do
+        # log de envios grava o vínculo com a conta dele
+        self.assertEqual(
+            delay.call_args.kwargs.get('operador_id'), self.superuser.pk
+        )

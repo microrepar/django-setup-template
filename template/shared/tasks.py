@@ -58,7 +58,7 @@ def redirecionar_para_teste(subject, to, rotulo=None):
     autoretry_for=(OSError, RuntimeError),
     retry_backoff=True,
 )
-def send_email_task(subject, body, to, from_email=None, user_id=None, tipo='', destinatario_id=None):
+def send_email_task(subject, body, to, from_email=None, user_id=None, tipo='', destinatario_id=None, operador_id=None):
     """Envia e-mail pelo backend configurado, fora da requisição HTTP.
 
     Cadastro e reset enfileiram aqui: o POST não pode segurar o worker da
@@ -73,6 +73,10 @@ def send_email_task(subject, body, to, from_email=None, user_id=None, tipo='', d
     disparo (decisão 08/12/2026): sem ele, o log não respondia "qual
     envio foi esse?". Quem não passa (ativação) herda ``user_id`` — lá
     destinatário e flag de falha são o mesmo usuário.
+
+    ``operador_id`` liga a linha a QUEM acionou o disparo — hoje só a
+    action de boas-vindas tem operador (o superusuário do clique);
+    fluxos públicos (ativação, reset) seguem sem, ninguém clicou.
 
     Com SEND_TEST_EMAIL_TO definida, o disparo sai redirecionado para a
     caixa de teste (ver redirecionar_para_teste).
@@ -113,6 +117,7 @@ def send_email_task(subject, body, to, from_email=None, user_id=None, tipo='', d
                 status=LogEnvio.Status.FALHA_PERMANENTE,
                 erro=_erro_mascarado(erro),
                 destinatario_id=destinatario_id,
+                operador_id=operador_id,
             )
             try:
                 _enviar_alerta_falha(log)
@@ -125,12 +130,14 @@ def send_email_task(subject, body, to, from_email=None, user_id=None, tipo='', d
                 status=LogEnvio.Status.FALHA_TRANSITORIA,
                 erro=_erro_mascarado(erro),
                 destinatario_id=destinatario_id,
+                operador_id=operador_id,
             )
         raise
     LogEnvio.objects.create(
         tipo=tipo,
         status=LogEnvio.Status.SUCESSO,
         destinatario_id=destinatario_id,
+        operador_id=operador_id,
     )
     if user_id is not None:
         _set_activation_email_failed(user_id, False)

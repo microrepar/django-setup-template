@@ -66,9 +66,10 @@ class LogEnvio(BaseModel):
     digest diário (beat 08:00) resume as últimas 24h. PII: o endereço do
     destinatário NÃO mora aqui (segue na ficha da conta) — a linha
     carrega o VÍNCULO com a conta (decisão 08/12/2026: sem ele, o log não
-    respondia "qual envio foi esse?", nem na falha nem no sucesso); o
-    texto de erro é mascarado (URLs do Apps Script e e-mails) e truncado
-    antes de gravar.
+    respondia "qual envio foi esse?", nem na falha nem no sucesso) e,
+    quando o disparo tem autor (action do admin), o vínculo com o
+    OPERADOR — "quem acionou?" é pergunta de auditoria; o texto de erro é
+    mascarado (URLs do Apps Script e e-mails) e truncado antes de gravar.
     """
 
     class Status(models.TextChoices):
@@ -90,6 +91,18 @@ class LogEnvio(BaseModel):
         blank=True,
         on_delete=models.SET_NULL,
         related_name='logs_envio',
+    )
+    # QUEM acionou o disparo: hoje só a action de boas-vindas tem
+    # operador (o superusuário do clique); fluxos públicos (ativação,
+    # reset) nascem sem — ninguém clicou. Mesmo desenho do destinatário:
+    # FK sem PII embutida, o endereço mora na ficha da conta.
+    operador = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name='operador',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='logs_envio_como_operador',
     )
 
     class Meta:

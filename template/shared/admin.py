@@ -23,12 +23,37 @@ class LogEnvioAdmin(admin.ModelAdmin):
     A linha responde "qual envio foi esse?": o destinatário aparece como
     link para a ficha da conta (falha e sucesso), e a busca aceita o
     e-mail — "enviei para o João?" é respondida aqui, sem cruzar telas.
+    O operador (quem acionou a action) vem junto: a lista e a ficha
+    mostram os dois vínculos, e a ficha exibe também a data de criação —
+    a linha responde sozinha QUANDO aconteceu e QUEM acionou.
     """
 
-    list_display = ('created_at', 'tipo', 'destinatario_curto', 'status', 'erro_curto')
+    list_display = (
+        'created_at', 'operador_curto', 'tipo', 'destinatario_curto',
+        'status', 'erro_curto',
+    )
     list_filter = ('status', 'tipo')
-    search_fields = ('destinatario__email',)
+    search_fields = ('destinatario__email', 'operador__email')
     ordering = ('-created_at',)
+    # A ficha (changeform) é o detalhe da auditoria: 100% readonly — nem
+    # edição existe (o log não se altera). Sem estes campos explícitos, o
+    # changeform mostraria só os campos do form: created_at é auto_now_add
+    # (não entra no form) e os vínculos renderizariam cru, sem link.
+    readonly_fields = (
+        'created_at', 'operador_curto', 'tipo', 'destinatario_curto',
+        'status', 'erro',
+    )
+    fieldsets = (
+        (
+            None,
+            {
+                'fields': (
+                    'created_at', 'operador_curto', 'tipo',
+                    'destinatario_curto', 'status', 'erro',
+                ),
+            },
+        ),
+    )
 
     def has_add_permission(self, request):
         return False
@@ -45,6 +70,13 @@ class LogEnvioAdmin(admin.ModelAdmin):
             return '—'
         url = reverse('admin:accounts_user_change', args=[obj.destinatario_id])
         return format_html('<a href="{}">{}</a>', url, obj.destinatario.email)
+
+    @admin.display(description='operador')
+    def operador_curto(self, obj):
+        if not obj.operador_id:
+            return '—'
+        url = reverse('admin:accounts_user_change', args=[obj.operador_id])
+        return format_html('<a href="{}">{}</a>', url, obj.operador.email)
 
     @admin.display(description='erro')
     def erro_curto(self, obj):

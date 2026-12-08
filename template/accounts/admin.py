@@ -36,7 +36,8 @@ def enviar_email_acesso(modeladmin, request, queryset):
     minha senha" (mesmo gerador de token): a pessoa define a senha dela
     no link e a provisória nunca precisa sair do servidor. Concluir a
     definição também marca o e-mail como verificado (fallback natural do
-    fluxo de reset).
+    fluxo de reset). O disparo leva o operador (request.user): a linha do
+    log de envios nasce com a autoria do clique.
 
     Pulos com relato honesto: conta desativada (o próprio Django se
     recusa a enviar reset para ela) e conta sem permissão de equipe (a
@@ -73,6 +74,7 @@ def enviar_email_acesso(modeladmin, request, queryset):
             [user.email],
             tipo='boas_vindas',
             destinatario_id=user.pk,
+            operador_id=request.user.pk,
         )
 
     ignorados = []
